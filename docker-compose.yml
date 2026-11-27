@@ -1,0 +1,114 @@
+# Housing Scheme Tracker — every service, used locally and on the VPS (TSD §8.3).
+#
+#   Local:      docker compose up --build
+#   Production: docker compose pull && docker compose up -d
+#
+# All values come from the .env file next to this file (TSD §8.4). Start from .env.example.
+
+name: housing-scheme-tracker
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "10"
+
+services:
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      HST_DOMAIN: ${HST_DOMAIN:?Set HST_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    logging: *logging
+
+  web:
+    image: ghcr.io/${GHCR_OWNER:?Set GHCR_OWNER in .env}/housing-scheme-tracker-web:${HST_VERSION:?Set HST_VERSION in .env}
+    build:
+      context: ./housing-scheme-tracker-frontend
+      args:
+        APP_VERSION: ${HST_VERSION}
+    restart: unless-stopped
+    logging: *logging
+
+  api:
+    image: ghcr.io/${GHCR_OWNER}/housing-scheme-tracker-api:${HST_VERSION}
+    build:
+      context: ./housing-scheme-tracker-backend
+      dockerfile: housing-scheme-tracker-backend/Dockerfile
+      args:
+        APP_VERSION: ${HST_VERSION}
+    restart: unless-stopped
+    # Only the variables the API needs are passed on; the MongoDB root password never reaches it.
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ConnectionStrings__Mongo: ${ConnectionStrings__Mongo:?Set ConnectionStrings__Mongo in .env}
+      Mongo__Database: ${Mongo__Database:-hst}
+      Operator__ApiKeyHash: ${Operator__ApiKeyHash:-}
+      Auth__SessionMinutes: ${Auth__SessionMinutes:-30}
+      Auth__LockoutThreshold: ${Auth__LockoutThreshold:-5}
+      Auth__LockoutMinutes: ${Auth__LockoutMinutes:-15}
+      Auth__TemporaryPasswordHours: ${Auth__TemporaryPasswordHours:-72}
+      RateLimit__SignInPerMinute: ${RateLimit__SignInPerMinute:-10}
+      ForwardedHeaders__KnownNetwork: ${ForwardedHeaders__KnownNetwork:-172.20.0.0/16}
+      Logging__FilePath: ${Logging__FilePath:-/logs/api-.json}
+      Logging__FileSizeLimitMb: ${Logging__FileSizeLimitMb:-20}
+      Logging__RetainedFileCount: ${Logging__RetainedFileCount:-10}
+    volumes:
+      - ./logs/api:/logs
+    depends_on:
+      mongo:
+        condition: service_healthy
+    logging: *logging
+
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    # Reachable from this machine only (for inspection), never from the internet (TSD §2.1).
+    ports:
+      - "127.0.0.1:27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in .env}
+    # A replica set with authentication needs a key file. It is generated once and kept in the
+    # mongo-config volume. The single-node replica set is what makes transactions possible (TSD §4.1).
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        if [ ! -f /data/configdb/keyfile ]; then head -c 756 /dev/urandom | base64 > /data/configdb/keyfile; fi
+        chmod 400 /data/configdb/keyfile
+        chown mongodb:mongodb /data/configdb/keyfile
+        exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /data/configdb/keyfile --bind_ip_all
+    volumes:
+      - mongo-data:/data/db
+      - mongo-config:/data/configdb
+      - ./mongo/init-replica-set.js:/scripts/init-replica-set.js:ro
+    # The health check also starts the replica set and creates the app user on first run.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mongosh --quiet --username "$$MONGO_INITDB_ROOT_USERNAME" --password "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin /scripts/init-replica-set.js
+      interval: 5s
+      timeout: 10s
+      start_period: 30s
+      retries: 20
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:
+  mongo-data:
+  mongo-config:

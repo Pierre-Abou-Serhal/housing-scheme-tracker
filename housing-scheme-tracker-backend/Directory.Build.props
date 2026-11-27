@@ -1,0 +1,15 @@
+<Project>
+
+    <!--
+        Shared build settings for every project in the backend (TSD §3.2).
+        TreatWarningsAsErrors is deliberately not set: warnings are reported but do not fail the build.
+    -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <EnableNETAnalyzers>true</EnableNETAnalyzers>
+        <AnalysisLevel>latest</AnalysisLevel>
+    </PropertyGroup>
+
+</Project>

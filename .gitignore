@@ -1,0 +1,25 @@
+# Secrets and runtime output
+.env
+logs/
+
+# .NET
+bin/
+obj/
+TestResults/
+*.user
+*.suo
+.vs/
+
+# Node
+node_modules/
+dist/
+coverage/
+.vite/
+*.log
+
+# Editors and OS
+.claude/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

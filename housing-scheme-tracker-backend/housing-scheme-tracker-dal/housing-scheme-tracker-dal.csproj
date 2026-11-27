@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <RootNamespace>housing_scheme_tracker_dal</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- Configuration binding, options and dependency injection abstractions. -->
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\housing-scheme-tracker-common\housing-scheme-tracker-common.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <PackageReference Include="MongoDB.Driver" Version="3.14.1" />
+    </ItemGroup>
+
+</Project>

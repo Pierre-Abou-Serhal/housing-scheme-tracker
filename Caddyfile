@@ -1,0 +1,40 @@
+# Reverse proxy (TSD §2.1, §5.5). HTTPS certificates are automatic: Let's Encrypt for a public
+# domain, Caddy's own local certificate authority for `localhost`.
+
+{$HST_DOMAIN} {
+	encode zstd gzip
+
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	log {
+		output stdout
+		format json
+	}
+
+	# Health checks are for the VPS and Docker only, never the internet (TSD §2.1).
+	@publicHealth {
+		path /health/*
+		not remote_ip private_ranges
+	}
+	handle @publicHealth {
+		respond 404
+	}
+
+	# The API, including Swagger UI at /api/docs. `traceparent` passes through unchanged.
+	handle /api/* {
+		reverse_proxy api:8080 {
+			lb_try_duration 10s
+		}
+	}
+
+	handle /health/* {
+		reverse_proxy api:8080
+	}
+
+	# Everything else is the React app.
+	handle {
+		reverse_proxy web:8080 {
+			lb_try_duration 10s
+		}
+	}
+}
