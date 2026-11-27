@@ -63,9 +63,11 @@ services:
       Auth__TemporaryPasswordHours: ${Auth__TemporaryPasswordHours:-72}
       RateLimit__SignInPerMinute: ${RateLimit__SignInPerMinute:-10}
       ForwardedHeaders__KnownNetwork: ${ForwardedHeaders__KnownNetwork:-172.20.0.0/16}
-      Logging__FilePath: ${Logging__FilePath:-/logs/api-.json}
+      Logging__FilePath: ${Logging__FilePath:-/logs/api-.log}
       Logging__FileSizeLimitMb: ${Logging__FileSizeLimitMb:-20}
       Logging__RetainedFileCount: ${Logging__RetainedFileCount:-10}
+      Logging__LogPayloads: ${Logging__LogPayloads:-false}
+      Logging__PayloadMaxBytes: ${Logging__PayloadMaxBytes:-16384}
     volumes:
       - ./logs/api:/logs
     depends_on:

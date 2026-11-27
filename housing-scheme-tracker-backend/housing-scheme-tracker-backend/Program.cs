@@ -9,8 +9,9 @@ using housing_scheme_tracker_backend.OpenApi;
 using housing_scheme_tracker_backend.RequestContext;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using System.Globalization;
 using Serilog;
-using Serilog.Formatting.Compact;
+using Serilog.Events;
 
 // The chiseled runtime image has no shell or curl, so Docker's HEALTHCHECK runs the API
 // itself in this mode (TSD §8.1).
@@ -25,7 +26,13 @@ String version =
     Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
     ?? "0.0.0";
 
-// ---- Logging (TSD §6.2): compact JSON to the console and to rotated files in /logs ----
+// ---- Logging (TSD §6.2): readable text to the console and to rotated files in /logs ----
+// Every line starts with the time, level and trace ID, so a request can be followed with one search.
+const String logTemplate =
+    "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{TraceId}] {SourceContext}{NewLine}" +
+    "    {Message:lj}{NewLine}{Exception}";
+
+builder.Services.Configure<LoggingSettings>(builder.Configuration.GetSection(LoggingSettings.SectionName));
 builder.Services.AddSerilog((services, logger) =>
 {
     LoggingSettings settings =
@@ -36,10 +43,11 @@ builder.Services.AddSerilog((services, logger) =>
         .Enrich.FromLogContext()
         .Enrich.WithProperty("Environment", builder.Environment.EnvironmentName)
         .Enrich.WithProperty("Version", version)
-        .WriteTo.Console(new CompactJsonFormatter())
+        .WriteTo.Console(outputTemplate: logTemplate, formatProvider: CultureInfo.InvariantCulture)
         .WriteTo.File(
-            new CompactJsonFormatter(),
             settings.FilePath,
+            outputTemplate: logTemplate,
+            formatProvider: CultureInfo.InvariantCulture,
             rollingInterval: RollingInterval.Day,
             rollOnFileSizeLimit: true,
             fileSizeLimitBytes: settings.FileSizeLimitMb * 1024L * 1024L,
@@ -64,7 +72,16 @@ app.UseSerilogRequestLogging(options =>
 {
     options.EnrichDiagnosticContext = (diagnostics, httpContext) =>
         diagnostics.Set("RequestId", httpContext.TraceIdentifier);
+
+    // Successful health probes (Docker checks every 15 s) are Debug, so they don't flood the log.
+    options.GetLevel = (httpContext, _, exception) =>
+        exception is not null || httpContext.Response.StatusCode >= StatusCodes.Status500InternalServerError
+            ? LogEventLevel.Error
+            : httpContext.Request.Path.StartsWithSegments("/health") && httpContext.Response.StatusCode < 400
+                ? LogEventLevel.Debug
+                : LogEventLevel.Information;
 });
+app.UseMiddleware<PayloadLoggingMiddleware>();
 app.UseMiddleware<ErrorHandlingMiddleware>();
 
 app.UseApiDocs();

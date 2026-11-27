@@ -14,8 +14,25 @@ public sealed class TestApiFactory : WebApplicationFactory<Program>, IAsyncLifet
         .WithReplicaSet()
         .Build();
 
-    private readonly String logDirectory =
+    /// <summary>Folder holding this test run's API log files.</summary>
+    public String LogDirectory { get; } =
         Path.Combine(Path.GetTempPath(), "hst-tests", Guid.NewGuid().ToString("N"));
+
+    /// <summary>Everything the API has logged to file so far.</summary>
+    public String ReadLogs()
+    {
+        if (!Directory.Exists(LogDirectory))
+        {
+            return String.Empty;
+        }
+
+        return String.Concat(Directory.GetFiles(LogDirectory, "*.log").Select(path =>
+        {
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using StreamReader reader = new(stream);
+            return reader.ReadToEnd();
+        }));
+    }
 
     public async Task InitializeAsync() => await mongo.StartAsync();
 
@@ -30,7 +47,10 @@ public sealed class TestApiFactory : WebApplicationFactory<Program>, IAsyncLifet
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Mongo", mongo.GetConnectionString());
         builder.UseSetting("Mongo:Database", "hst_test");
-        builder.UseSetting("Logging:FilePath", Path.Combine(logDirectory, "api-.json"));
+        builder.UseSetting("Logging:FilePath", Path.Combine(LogDirectory, "api-.log"));
+
+        // Payload logging is on in tests, so the masking of secrets is always exercised.
+        builder.UseSetting("Logging:LogPayloads", "true");
     }
 }
 

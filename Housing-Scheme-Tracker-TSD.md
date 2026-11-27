@@ -3,7 +3,7 @@
 | Item | Detail |
 |---|---|
 | Document | Technical Specification Document |
-| Version | 1.4 |
+| Version | 1.5 |
 | Date | 28 November 2026 |
 | Status | **Final — approved** |
 | Based on | [Housing-Scheme-Tracker-BRD.md](Housing-Scheme-Tracker-BRD.md) v1.5, [Housing-Scheme-Tracker-FSD.md](Housing-Scheme-Tracker-FSD.md) v1.3 and [Housing-Scheme-Tracker-UI-Style-Guide.md](Housing-Scheme-Tracker-UI-Style-Guide.md) v1.1 |
@@ -17,6 +17,7 @@
 | 1.2 | 28 November 2026 | Backend and frontend folder structures set from the agreed blueprints (§3.2, §3.3), with RestoreUserDialog.tsx and eslint.config.js added. Frontend tests sit next to the code. `TreatWarningsAsErrors` removed: warnings no longer fail the build. |
 | 1.3 | 28 November 2026 | Technical decisions (§12) approved. Document finalised. |
 | 1.4 | 28 November 2026 | Frontend styling now follows the UI Style Guide v1.1 (§2.3, §3.1, §3.3). |
+| 1.5 | 28 November 2026 | Logs changed from compact JSON to readable text (`api-.log`). Successful health probes logged at Debug. Optional request/response payload logging with secrets masked (`Logging__LogPayloads`, `Logging__PayloadMaxBytes`) (§5.7, §6.1, §6.2, §8.4, T-15). |
 
 ---
 
@@ -548,7 +549,7 @@ When a user changes their own password, a new stamp is written and **their curre
 |---|---|
 | Configuration and secrets | **One `.env` file** next to the root `docker-compose.yml` (§8.4). In production it lives at `/opt/hst/.env` (owner `root`, permissions `600`). It is never committed. `.env.example` lists every variable without real values. GitHub Actions holds only the SSH and registry details (§9.3). |
 | Frontend | Has no configuration and no secrets (§2.3). |
-| Logging | Passwords, temporary passwords, password hashes, cookies, CSRF tokens and the `Authorization` header are never logged. Serilog destructuring policies and request-logging filters remove them, and a test checks this. |
+| Logging | Passwords, temporary passwords, password hashes, cookies, CSRF tokens and the `Authorization` header are never logged. Headers are never logged. When payload logging is on (§6.2), `PayloadRedactor` masks the values of `password`, `currentPassword`, `newPassword`, `temporaryPassword`, `passwordHash`, `csrfToken`, `securityStamp`, `apiKey`, `token` and `authorization` at any depth, and JSON that cannot be parsed is not logged at all. Tests check this. |
 | Containers | Run as a non-root user. Read-only root file system where possible. |
 | MongoDB | `--auth` on. Published on `127.0.0.1` only. The API uses its own least-privilege user (§4.1). |
 | Dependencies | Dependabot for NuGet, npm, Docker and GitHub Actions. `dotnet list package --vulnerable` and `npm audit --audit-level=high` in the release workflow. Trivy scans each image and fails the release on HIGH or CRITICAL issues that have a fix available. |
@@ -569,18 +570,20 @@ When a user changes their own password, a new stamp is written and **their curre
 | Proxy | Caddy passes `traceparent` through unchanged and logs the response's `X-Trace-Id` in its access log, so a request can be found in the proxy logs too. |
 | Frontend | The API client keeps the last `X-Trace-Id` it received and attaches it to errors it shows (§2.3). |
 
-**Finding a request:** search the API log files in `./logs/api` for the `RequestId` field (the full `X-Trace-Id` value) or the `TraceId` field (its 32-character trace part). Also search `auditEvents` by `traceId`.
+**Finding a request:** every log line starts with the time, level and the 32-character trace ID in square brackets, for example `[4bf92f3577b34da6a3ce929d0e0e4736]`. Search the log files in `./logs/api` for that value (the middle part of `X-Trace-Id`). Also search `auditEvents` by `traceId`.
 
 ### 6.2 Logging
 
 | Item | Implementation |
 |---|---|
 | Library | Serilog. |
-| Sinks | **File:** compact JSON to `/logs/api-.json` inside the container, mounted on the host at **`./logs/api`** (next to the root Compose file). **Console:** compact JSON to standard output, so `docker compose logs api` works too. |
+| Sinks | **File:** readable text to `/logs/api-.log` inside the container, mounted on the host at **`./logs/api`** (next to the root Compose file). **Console:** the same text format to standard output, so `docker compose logs api` is readable too. |
 | File rotation | Handled by Serilog: `rollOnFileSizeLimit: true`, `fileSizeLimitBytes: 20 MB`, `retainedFileCountLimit: 10`, `rollingInterval: Day`. Old files beyond 10 are deleted automatically. |
 | Console rotation | Every container (`proxy`, `web`, `api`, `mongo`) uses Docker's `json-file` logging driver with `max-size: 20m` and `max-file: 10`. |
-| Fields on every entry | `@t` (UTC time), `@l` (level), `@m` (message), `TraceId`, `SpanId`, `RequestId` (= `X-Trace-Id`), `UserId`, `OrganisationId`, `Environment`, `Version`. |
+| Entry format | `{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{TraceId}] {SourceContext}`, then the message on the next line, indented, then any exception. Example:<br>`2026-11-28 09:15:02.418 +00:00 [INF] [4bf92f3577b34da6a3ce929d0e0e4736] Serilog.AspNetCore.RequestLoggingMiddleware`<br>`    HTTP GET /api/v1/schemes responded 200 in 42.1 ms`<br>`Environment`, `Version` and `RequestId` (the full `X-Trace-Id`) are still attached to every event. |
 | Request log | One entry per request (Serilog request logging): method, path template, status code, duration in ms, client IP. No query strings, which may contain search text. |
+| Health probes | Successful `/health/*` requests are logged at `Debug`, so Docker's health checks every 15 seconds do not fill the production log. Failures are still logged. |
+| Payload logging | Off by default. When `Logging__LogPayloads=true`, `PayloadLoggingMiddleware` logs the body of every `/api/*` request and response (not Swagger UI or health checks), as indented JSON or plain text, with secrets masked (§5.7). Only the first `Logging__PayloadMaxBytes` (default 16 KB) of each body is kept. Responses are passed straight through to the client while a copy of their first bytes is taken, so large CSV exports are never held in memory. Binary bodies are described, not logged. Turn it on only to investigate a problem, then turn it off again. |
 | Levels | `Information` in production. `Debug` locally. Microsoft framework logs at `Warning`. |
 | File permissions | The API container runs as the non-root `app` user (UID 1654). The host folder `./logs/api` must exist and be writable by that UID. The deploy step creates it (§9.3). |
 
@@ -683,8 +686,10 @@ One `.env` file sits next to `docker-compose.yml`. Docker Compose reads it autom
 | `Auth__TemporaryPasswordHours` | `72` | api | Temporary password life |
 | `RateLimit__SignInPerMinute` | `10` | api | Sign-in rate limit |
 | `ForwardedHeaders__KnownNetwork` | `172.20.0.0/16` | api | Trusted proxy network |
-| `Logging__FilePath` | `/logs/api-.json` | api | Serilog file path |
+| `Logging__FilePath` | `/logs/api-.log` | api | Serilog file path |
 | `Logging__FileSizeLimitMb` / `Logging__RetainedFileCount` | `20` / `10` | api | Serilog file rotation |
+| `Logging__LogPayloads` | `false` | api | Log request and response bodies, secrets masked (§6.2) |
+| `Logging__PayloadMaxBytes` | `16384` | api | Largest part of each body that is logged |
 
 The FSD's values (30 minutes, 5 attempts, 15 minutes, 72 hours) are the defaults in `appsettings.json`. The variables exist so they can be changed without a release.
 
@@ -772,4 +777,4 @@ These are choices made in this document. They have been reviewed and approved.
 | T-12 | Swagger UI is available in Production as well as Local. | Lets you call the API by hand anywhere. It grants no access: every call still needs a session and CSRF token, or the operator key. |
 | T-13 | Every push to `main` releases and deploys, with version `1.0.<run number>`, no approval, and the head commit message as release notes. Markdown-only pushes are skipped. | Fast, simple releases for a single maintainer. Tests and the image scan still have to pass first. |
 | T-14 | One root Compose file for all services, with MongoDB published on `127.0.0.1:27017`. | One file for local and production. The database can be inspected from the VPS or a developer machine, but is never reachable from the internet. |
-| T-15 | Serilog writes its own rotated log files to `./logs/api`, as well as to the console. | Log files survive container replacement and can be read straight from the host. |
+| T-15 | Serilog writes its own rotated **text** log files to `./logs/api`, as well as to the console, in a readable one-entry-per-block format with the trace ID on every entry. Request and response bodies can be logged, with secrets masked, by setting `Logging__LogPayloads=true`. | Log files survive container replacement and can be read straight from the host without tools. Payload logging helps investigate problems without a code change, and is off by default to protect privacy and disk space. |
