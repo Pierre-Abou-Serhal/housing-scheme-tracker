@@ -238,16 +238,52 @@ jobs:
           # shellcheck disable=SC2087
           ssh production "bash -s" <<EOF
           set -euo pipefail
-          cd "$APP_DIR"
 
+          # Any unexpected failure names the command and line, as an annotation on the run.
+          trap 'echo "::error::Deploy failed at line \$LINENO: \$BASH_COMMAND"' ERR
+
+          step() { echo "::group::\$1"; }
+          end_step() { echo "::endgroup::"; }
+
+          # Show the state of every container, then their recent logs.
+          diagnose() {
+            echo "::group::Container status"
+            docker compose ps -a || true
+            echo "::endgroup::"
+            for service in mongo api web proxy; do
+              echo "::group::Last 60 log lines: \$service"
+              docker compose logs --no-color --tail 60 "\$service" || true
+              echo "::endgroup::"
+            done
+          }
+
+          # Put the previous version back, if there is a real one to go back to.
+          roll_back() {
+            if [[ "\${previous}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\$ ]] && [ "\${previous}" != "$VERSION" ]; then
+              echo "Rolling back to \${previous}."
+              sed -i "s/^HST_VERSION=.*/HST_VERSION=\${previous}/" .env
+              docker compose up -d --no-build --remove-orphans || true
+            else
+              echo "No earlier release to roll back to."
+            fi
+          }
+
+          step "Prepare $APP_DIR"
+          cd "$APP_DIR"
           if [ ! -f .env ]; then
             echo "::error::$APP_DIR/.env is missing. See deploy/README.md."
             exit 1
           fi
+          if [ ! -w .env ]; then
+            echo "::error::$APP_DIR/.env is not writable by \$(whoami). See deploy/README.md, section 2.3."
+            exit 1
+          fi
+          docker compose config --quiet || { echo "::error::docker-compose.yml or .env is invalid (see the message above)."; exit 1; }
 
           # The API runs as the non-root user 1654 and writes its logs here (TSD §6.2).
           mkdir -p logs/api
           docker run --rm -v "$APP_DIR/logs/api:/target" alpine:3 chown 1654:1654 /target
+          end_step
 
           previous="\$(grep -E '^HST_VERSION=' .env | cut -d= -f2- || true)"
           if grep -qE '^HST_VERSION=' .env; then
@@ -258,35 +294,48 @@ jobs:
           echo "Deploying $VERSION (previous: \${previous:-none})"
 
           # Sign in to GHCR with this run's short-lived token, pull, then sign out again.
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin
-          pull_status=0
-          docker compose pull || pull_status=\$?
-          docker logout ghcr.io
-          if [ "\$pull_status" -ne 0 ]; then
+          step "Pull images"
+          if ! printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin; then
             sed -i "s/^HST_VERSION=.*/HST_VERSION=\${previous}/" .env
-            echo "::error::Could not pull the images for $VERSION."
+            echo "::error::Could not sign in to ghcr.io from the VPS."
             exit 1
           fi
+          pull_status=0
+          docker compose pull || pull_status=\$?
+          docker logout ghcr.io || true
+          if [ "\$pull_status" -ne 0 ]; then
+            sed -i "s/^HST_VERSION=.*/HST_VERSION=\${previous}/" .env
+            echo "::error::Could not pull the images for $VERSION. Check GHCR_OWNER in .env (lower case)."
+            exit 1
+          fi
+          end_step
 
-          docker compose up -d --no-build --remove-orphans
+          step "Start containers"
+          if ! docker compose up -d --no-build --remove-orphans; then
+            echo "::endgroup::"
+            echo "::error::docker compose up failed for $VERSION. See 'Container status' and the logs below."
+            diagnose
+            roll_back
+            exit 1
+          fi
+          end_step
 
           # Wait up to 2 minutes for the API to be ready, MongoDB included (TSD §9.3).
+          step "Wait for the API to be ready"
           for attempt in \$(seq 1 24); do
             if docker compose exec -T api dotnet housing-scheme-tracker-backend.dll --healthcheck ready; then
+              end_step
               echo "Version $VERSION is ready."
-              docker image prune -f > /dev/null
+              docker image prune -f > /dev/null || true
               exit 0
             fi
             sleep 5
           done
+          end_step
 
-          echo "::error::Version $VERSION did not become ready."
-          docker compose logs --tail 100 api || true
-          if [ -n "\${previous}" ] && [ "\${previous}" != "$VERSION" ]; then
-            echo "Rolling back to \${previous}."
-            sed -i "s/^HST_VERSION=.*/HST_VERSION=\${previous}/" .env
-            docker compose up -d --no-build --remove-orphans
-          fi
+          echo "::error::Version $VERSION did not become ready within 2 minutes."
+          diagnose
+          roll_back
           exit 1
           EOF
         env:
