@@ -18,7 +18,6 @@ This guide covers the **one-time set-up** of the VPS and the GitHub secrets, the
 - A Linux VPS (these steps use Ubuntu 24.04) with **Docker Engine** and the **Docker Compose plugin** installed ([official guide](https://docs.docker.com/engine/install/ubuntu/)).
 - A domain name, for example `app.example.com`, with a DNS **A record** pointing at the VPS. Caddy uses it to get a Let's Encrypt certificate.
 - Ports **80** and **443** (TCP, plus 443/UDP for HTTP/3) open to the internet, and SSH open to you and to GitHub Actions.
-- Ports 80 and 443 **free on the VPS**: Caddy, in the `proxy` container, must own them. A web server installed on the VPS itself (nginx, Apache) must be stopped first (§2.4).
 - `ssh`, `ssh-keygen` and `ssh-keyscan` on your own machine, and optionally the GitHub CLI (`gh`).
 
 ---
@@ -244,12 +243,6 @@ docker compose up -d api
 ```
 
 Passwords and tokens are masked, but bodies still contain personal data (names, emails), so switch it off again afterwards.
-
-### Settings renamed in later releases
-
-| Old line in `.env` | What to do |
-|---|---|
-| `ForwardedHeaders__KnownNetwork=172.20.0.0/16` | No longer used and can be deleted. The replacement, `ForwardedHeaders__KnownNetworks`, defaults to the private ranges Docker uses, which is right for this set-up. |
 
 ### Change a setting
 
