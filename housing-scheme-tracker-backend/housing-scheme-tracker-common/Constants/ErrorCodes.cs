@@ -22,5 +22,6 @@ public static class ErrorCodes
     public const String LastAdmin = "LAST_ADMIN";
     public const String NotRemoved = "NOT_REMOVED";
     public const String AccountLocked = "ACCOUNT_LOCKED";
+    public const String TooManyRequests = "TOO_MANY_REQUESTS";
     public const String InternalError = "INTERNAL_ERROR";
 }

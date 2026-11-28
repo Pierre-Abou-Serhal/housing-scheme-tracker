@@ -1,11 +1,29 @@
 import { Navigate, Route, Routes } from 'react-router';
 import AppLayout from './components/layout/AppLayout';
+import RequireSession from './components/shared/RequireSession';
 import DashboardPage from './pages/DashboardPage';
+import ForcedPasswordChangePage from './pages/ForcedPasswordChangePage';
+import SignInPage from './pages/SignInPage';
 
 export default function App() {
   return (
     <Routes>
-      <Route element={<AppLayout />}>
+      <Route path="/sign-in" element={<SignInPage />} />
+      <Route
+        path="/change-password"
+        element={
+          <RequireSession allowPasswordChange>
+            <ForcedPasswordChangePage />
+          </RequireSession>
+        }
+      />
+      <Route
+        element={
+          <RequireSession>
+            <AppLayout />
+          </RequireSession>
+        }
+      >
         <Route index element={<DashboardPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -186,7 +186,24 @@ Push (or merge) a change to `main`. In the **Actions** tab, the **Release** work
 3. **Deploy to Production**: MongoDB starts its replica set and creates the `hst_app` user, then the API and web start, and Caddy gets a certificate
 4. **Create GitHub Release**: a release `v1.0.<run number>` with the commit message as its notes
 
-Then open `https://<your domain>`. The dashboard should show **API: Connected** and **Database: Connected**, and `https://<your domain>/api/docs` shows Swagger UI.
+Then open `https://<your domain>`: you are sent to the sign-in page. `https://<your domain>/api/docs` shows Swagger UI.
+
+### 5.1 Create the first organisation and Admin
+
+Organisations are created by the platform operator with the operator key from §2.3 (FSD §10.9). From any machine:
+
+```bash
+curl -X POST https://<your domain>/api/v1/operator/organisations \
+  -H "Authorization: Bearer <operator key>" \
+  -H "Content-Type: application/json" \
+  -d '{"organisationName":"Acme Homes","adminName":"Alex Morgan","adminEmail":"alex@acme-homes.co.uk"}'
+```
+
+Or in Swagger UI: **Authorize → operator**, paste the key, then run `POST /api/v1/operator/organisations`.
+
+The response contains a **temporary password**, shown only once and valid for 72 hours. Give it to the Admin securely. They sign in at `https://<your domain>` and must choose a new password straight away.
+
+If the call returns `401`, check that `Operator__ApiKeyHash` in `/opt/hst/.env` is the hash of the key you are sending, then run `docker compose up -d api`.
 
 ---
 
@@ -227,6 +244,12 @@ docker compose up -d api
 ```
 
 Passwords and tokens are masked, but bodies still contain personal data (names, emails), so switch it off again afterwards.
+
+### Settings renamed in later releases
+
+| Old line in `.env` | What to do |
+|---|---|
+| `ForwardedHeaders__KnownNetwork=172.20.0.0/16` | No longer used and can be deleted. The replacement, `ForwardedHeaders__KnownNetworks`, defaults to the private ranges Docker uses, which is right for this set-up. |
 
 ### Change a setting
 

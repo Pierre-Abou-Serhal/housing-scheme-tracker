@@ -3,7 +3,7 @@
 | Item | Detail |
 |---|---|
 | Document | Functional Specification Document |
-| Version | 1.3 |
+| Version | 1.4 |
 | Date | 28 November 2026 |
 | Status | **Final — approved** |
 | Based on | [Housing-Scheme-Tracker-BRD.md](Housing-Scheme-Tracker-BRD.md), version 1.5 |
@@ -16,6 +16,7 @@
 | 1.1 | 27 November 2026 | Admins can restore removed users (S-5, §4.7, §5.9, §6.8, §10.7). Added a trace identifier to every API response, error body, log entry and audit event (§10.1.1, S-12). |
 | 1.2 | 27 November 2026 | Specification decisions (§13) approved. Document finalised. |
 | 1.3 | 28 November 2026 | Removed daily backups from NFR-8 (§11), following BRD v1.5. |
+| 1.4 | 28 November 2026 | `currentPassword` may be left out of `POST /auth/change-password` while a temporary password must be replaced (§10.4). Added error `TOO_MANY_REQUESTS` (429) for sign-in rate limiting (§10.2). |
 
 ---
 
@@ -771,6 +772,7 @@ Every error uses this shape:
 | 422 | `LAST_ADMIN` | Would leave the organisation without an Admin. |
 | 422 | `NOT_REMOVED` | Restoring a user who is not removed. |
 | 423 | `ACCOUNT_LOCKED` | Account temporarily locked. |
+| 429 | `TOO_MANY_REQUESTS` | Too many sign-in attempts from one IP address in a minute (TSD §5.1). |
 | 500 | `INTERNAL_ERROR` | Unexpected error. No internal details are returned. |
 
 ### 10.3 Endpoint summary
@@ -834,6 +836,8 @@ Errors: `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `TEMPORARY_PASSWORD_EXPIRED`.
 ```
 
 `204 No Content`. Clears `mustChangePassword` and ends the user's other sessions. Errors: `VALIDATION_FAILED` (wrong current password, or new password breaks the rules).
+
+`currentPassword` may be left out **only while the user must replace a temporary password**: the forced change page (S-02) does not ask for it, because the user typed the temporary password to sign in moments before. In every other case it is required.
 
 ### 10.5 Schemes
 

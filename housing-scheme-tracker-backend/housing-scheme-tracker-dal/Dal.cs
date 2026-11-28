@@ -21,6 +21,24 @@ public sealed class Dal(IMongoClient client, IMongoDatabase database)
             cancellationToken: cancellationToken);
 
     /// <summary>
+    /// <c>true</c> when <paramref name="exception"/> is a unique-index violation (code 11000), optionally on
+    /// the index named <paramref name="indexName"/>. The index is the final check against duplicates
+    /// saved at the same moment (TSD §4.5).
+    /// </summary>
+    public static Boolean IsDuplicateKey(Exception exception, String? indexName = null)
+    {
+        (Int32? code, String? message) = exception switch
+        {
+            MongoWriteException write => ((Int32?)write.WriteError?.Code, write.WriteError?.Message),
+            MongoCommandException command => (command.Code, command.ErrorMessage),
+            _ => (null, null),
+        };
+
+        return code == 11000
+               && (indexName is null || (message?.Contains(indexName, StringComparison.Ordinal) ?? false));
+    }
+
+    /// <summary>
     /// Runs <paramref name="work"/> in one multi-document transaction, retrying on transient errors.
     /// Requires MongoDB to run as a replica set (TSD §4.1).
     /// </summary>

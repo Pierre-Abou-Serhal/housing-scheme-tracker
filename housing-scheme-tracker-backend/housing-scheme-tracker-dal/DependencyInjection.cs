@@ -1,6 +1,13 @@
 using Common.Settings;
+using housing_scheme_tracker_dal.DataProtection;
+using housing_scheme_tracker_dal.Documents;
+using housing_scheme_tracker_dal.Indexes;
+using housing_scheme_tracker_dal.Migrations;
+using housing_scheme_tracker_dal.Stores;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Conventions;
@@ -14,7 +21,8 @@ public static class DependencyInjection
     private static readonly Lazy<Boolean> MappingRegistered = new(RegisterMapping);
 
     /// <summary>
-    /// Registers the MongoDB client, database and <see cref="Dal"/>.
+    /// Registers the MongoDB client and database, <see cref="Dal"/>, the stores, index creation,
+    /// migrations and Data Protection key storage.
     /// </summary>
     public static IServiceCollection AddDal(this IServiceCollection services, IConfiguration configuration)
     {
@@ -46,12 +54,25 @@ public static class DependencyInjection
             provider.GetRequiredService<IMongoClient>().GetDatabase(mongoSettings.Database));
 
         services.AddSingleton<Dal>();
+        services.AddSingleton<OrganisationStore>();
+        services.AddSingleton<UserStore>();
+        services.AddSingleton<AuditEventStore>();
+
+        services.AddSingleton<IndexInitializer>();
+        services.AddSingleton<MigrationRunner>();
+        services.AddHostedService<DatabaseInitializer>();
+
+        // Data Protection keys (cookie and CSRF token encryption) are kept in MongoDB.
+        services.AddSingleton<MongoXmlRepository>();
+        services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(provider =>
+            new ConfigureOptions<KeyManagementOptions>(options =>
+                options.XmlRepository = provider.GetRequiredService<MongoXmlRepository>()));
 
         return services;
     }
 
     /// <summary>
-    /// Driver-wide conventions (TSD §4.1): camelCase field names, enums as strings,
+    /// Driver-wide conventions (TSD §4.1): camelCase field names, enums as upper snake case text,
     /// UUIDs in the standard binary form, decimals as Decimal128, unknown fields ignored.
     /// </summary>
     private static Boolean RegisterMapping()
@@ -59,7 +80,7 @@ public static class DependencyInjection
         ConventionPack conventions =
         [
             new CamelCaseElementNameConvention(),
-            new EnumRepresentationConvention(BsonType.String),
+            new UpperSnakeEnumConvention(),
             new IgnoreExtraElementsConvention(true),
         ];
 

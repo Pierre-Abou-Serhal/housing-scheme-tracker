@@ -3,7 +3,7 @@
 | Item | Detail |
 |---|---|
 | Document | Technical Specification Document |
-| Version | 1.7 |
+| Version | 1.8 |
 | Date | 28 November 2026 |
 | Status | **Final — approved** |
 | Based on | [Housing-Scheme-Tracker-BRD.md](Housing-Scheme-Tracker-BRD.md) v1.5, [Housing-Scheme-Tracker-FSD.md](Housing-Scheme-Tracker-FSD.md) v1.3 and [Housing-Scheme-Tracker-UI-Style-Guide.md](Housing-Scheme-Tracker-UI-Style-Guide.md) v1.1 |
@@ -20,6 +20,7 @@
 | 1.5 | 28 November 2026 | Logs changed from compact JSON to readable text (`api-.log`). Successful health probes logged at Debug. Optional request/response payload logging with secrets masked (`Logging__LogPayloads`, `Logging__PayloadMaxBytes`) (§5.7, §6.1, §6.2, §8.4, T-15). |
 | 1.6 | 28 November 2026 | CI/CD implemented (§9): images also tagged `latest`; SSH user from the `PROD_SSH_USER` secret (port optional); GHCR sign-in with the run's `GITHUB_TOKEN` instead of a token stored on the VPS; readiness checked with `--healthcheck ready` inside the API container; image build argument renamed `APP_VERSION`; `.env` owned by the deploy user; set-up guide in `deploy/README.md` (§3.1, §5.7, §8.1, §9.2, §9.3, T-13). |
 | 1.7 | 28 November 2026 | The first release's Trivy scan found fixable HIGH/CRITICAL issues in the web image (nginx 1.27, Alpine 3.21). Web image moved to `nginx-unprivileged:1.31-alpine` (mainline; no patched 1.30 image was published) with `apk upgrade` in the runtime stage. Image builds always pull the newest base images (§8.2, §9.2). |
+| 1.8 | 28 November 2026 | Sign-in and tenancy implemented. Forwarded-headers setting renamed `ForwardedHeaders__KnownNetworks` and trusts Docker's private ranges (§5.5, §8.4). Local development uses unprefixed cookie names over plain HTTP (§5.1). Data Protection keys are stored unencrypted in MongoDB (§4.2). |
 
 ---
 
@@ -427,7 +428,7 @@ Same fields as FSD §3.7, including `traceId`. Insert-only: `AuditEventStore` ha
 
 #### `dataProtectionKeys`
 
-Holds the ASP.NET Core Data Protection keys that encrypt session cookies and CSRF tokens, so they keep working after the API restarts or is redeployed.
+Holds the ASP.NET Core Data Protection keys that encrypt session cookies and CSRF tokens, so they keep working after the API restarts or is redeployed. The keys themselves are stored unencrypted, like the rest of the database: they are protected by MongoDB authentication and by MongoDB never being reachable from outside the VPS (§2.1). Anyone with database access could forge sessions, so the database credentials must stay secret.
 
 #### `migrations`
 
@@ -496,7 +497,7 @@ If nothing matched, a second read with `{ _id, organisationId }` decides the res
 | Item | Implementation |
 |---|---|
 | Mechanism | ASP.NET Core **cookie authentication**. No JWTs in the browser. |
-| Cookie | Name `__Host-hst-session`; `HttpOnly`, `Secure`, `SameSite=Lax` (as in FSD §10.1), `Path=/`, no `Domain`. |
+| Cookie | Name `__Host-hst-session`; `HttpOnly`, `Secure`, `SameSite=Lax` (as in FSD §10.1), `Path=/`, no `Domain`. The CSRF cookie is `__Host-hst-csrf` (`SameSite=Strict`). In local development, which runs over plain HTTP through the Vite dev server, browsers refuse `__Host-` cookies, so the names drop the prefix and `Secure` follows the request. |
 | Session length | `ExpireTimeSpan` 30 minutes with `SlidingExpiration = true` (FSD §4.6). |
 | API behaviour | Redirects to a login page are switched off. Unauthenticated calls return `401` with the FSD error body. |
 | Password hashing | ASP.NET Core Identity's `PasswordHasher<T>` (PBKDF2 with HMAC-SHA512, 100,000 iterations, random salt), used in the bal on its own, without the full Identity framework. If the hasher reports that a hash needs upgrading, it is re-hashed at the next sign-in. |
@@ -533,7 +534,7 @@ When a user changes their own password, a new stamp is written and **their curre
 | nginx (web) | `Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy` that turns off camera, microphone and location. `style-src 'unsafe-inline'` is needed by MUI's runtime styles. |
 | API | `X-Content-Type-Options: nosniff` and `Cache-Control: no-store` on all API responses. The response that contains a temporary password is never cached (FSD §10.7). |
 | API (Swagger UI) | Pages under `/api/docs` get their own Content-Security-Policy that allows the Swagger UI scripts and styles served by the API. All other API responses keep the strict defaults. |
-| API | ASP.NET Core forwarded-headers middleware trusts only the proxy's network, so client IP addresses (for rate limiting and logs) are correct. |
+| API | ASP.NET Core forwarded-headers middleware trusts `X-Forwarded-For` and `X-Forwarded-Proto` only from Docker's private address ranges (`ForwardedHeaders__KnownNetworks`), whatever subnet Docker picks; the API port is never published, so only Caddy can reach it. This gives correct client IP addresses (rate limiting, logs) and lets the API see that the browser used HTTPS, which the `Secure` CSRF cookie requires. |
 
 ### 5.6 Organisation isolation (BRD NFR-2)
 
@@ -689,7 +690,7 @@ One `.env` file sits next to `docker-compose.yml`. Docker Compose reads it autom
 | `Auth__LockoutThreshold` / `Auth__LockoutMinutes` | `5` / `15` | api | Lockout |
 | `Auth__TemporaryPasswordHours` | `72` | api | Temporary password life |
 | `RateLimit__SignInPerMinute` | `10` | api | Sign-in rate limit |
-| `ForwardedHeaders__KnownNetwork` | `172.20.0.0/16` | api | Trusted proxy network |
+| `ForwardedHeaders__KnownNetworks` | `172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | api | Trusted proxy networks, comma-separated. Replaces `ForwardedHeaders__KnownNetwork`, whose fixed `172.20.0.0/16` did not match the subnet Docker picks. |
 | `Logging__FilePath` | `/logs/api-.log` | api | Serilog file path |
 | `Logging__FileSizeLimitMb` / `Logging__RetainedFileCount` | `20` / `10` | api | Serilog file rotation |
 | `Logging__LogPayloads` | `false` | api | Log request and response bodies, secrets masked (§6.2) |

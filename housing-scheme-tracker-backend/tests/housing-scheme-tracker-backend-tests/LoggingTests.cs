@@ -14,11 +14,13 @@ public sealed class LoggingTests(TestApiFactory factory)
         using HttpResponseMessage response = await client.GetAsync("/api/v1/logging-test-text");
         String traceId = response.Headers.GetValues("X-Trace-Id").Single().Split('-')[1];
 
-        String logs = await WaitForLogsContainingAsync("/api/v1/logging-test-text");
+        String logs = await factory.WaitForLogsContainingAsync("HTTP GET /api/v1/logging-test-text responded");
 
         logs.ShouldNotStartWith("{");
         logs.ShouldContain($"[INF] [{traceId}]");
-        logs.ShouldContain("HTTP GET /api/v1/logging-test-text responded 404");
+
+        // Signed-out callers get 401 for any API address, so they cannot probe which routes exist.
+        logs.ShouldContain("HTTP GET /api/v1/logging-test-text responded 401");
     }
 
     [Fact]
@@ -31,27 +33,10 @@ public sealed class LoggingTests(TestApiFactory factory)
             "/api/v1/logging-test-payload",
             new { email = "sam@acme-homes.co.uk", password = secret, nested = new { newPassword = secret } });
 
-        String logs = await WaitForLogsContainingAsync("/api/v1/logging-test-payload request body");
+        String logs = await factory.WaitForLogsContainingAsync("HTTP POST /api/v1/logging-test-payload responded");
 
         logs.ShouldContain("\"email\": \"sam@acme-homes.co.uk\"");
         logs.ShouldContain($"\"password\": \"{PayloadRedactor.Mask}\"");
         logs.ShouldNotContain(secret);
-    }
-
-    private async Task<String> WaitForLogsContainingAsync(String text)
-    {
-        // The request-completion entry is written just after the response is sent.
-        for (Int32 attempt = 0; attempt < 50; attempt++)
-        {
-            String logs = factory.ReadLogs();
-            if (logs.Contains(text, StringComparison.Ordinal))
-            {
-                return logs;
-            }
-
-            await Task.Delay(100);
-        }
-
-        return factory.ReadLogs();
     }
 }

@@ -1,22 +1,140 @@
-import { Outlet } from 'react-router';
-import { AppBar, Box, Container, Toolbar, Typography } from '@mui/material';
+import { useState } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router';
+import {
+  AppBar,
+  Box,
+  Button,
+  Container,
+  Divider,
+  IconButton,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Toolbar,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import AccountCircleOutlined from '@mui/icons-material/AccountCircleOutlined';
+import MenuOutlined from '@mui/icons-material/MenuOutlined';
 import { brandGradient } from '../../theme';
+import { hasRole, useSession, useSetSession } from '../../hooks/useSession';
+import { roleLabels, signOut, type Role } from '../../services/authService';
+
+interface NavItem {
+  label: string;
+  to: string;
+  /** Roles that see the item; all roles when left out (FSD §2.3, §9). */
+  roles?: Role[];
+}
 
 /**
- * Global layout for signed-in pages (FSD §2.3, UI Style Guide §4): a white top bar with the
- * product name and the brand gradient strip along its bottom edge.
+ * Navigation (FSD §2.3). Items are added here as their pages are built: Pipeline (all roles), then
+ * Users and Audit (Admin only). Items a role may not use are hidden, not just disabled.
+ */
+const navItems: NavItem[] = [{ label: 'Dashboard', to: '/' }];
+
+/**
+ * Global layout for signed-in pages (FSD §2.3, UI Style Guide §4): a white top bar with the product
+ * name, navigation, organisation name and user menu, and the brand gradient strip along its bottom edge.
  */
 export default function AppLayout() {
+  const theme = useTheme();
+  const narrow = useMediaQuery(theme.breakpoints.down('md'));
+  const navigate = useNavigate();
+  const { data: session } = useSession();
+  const setSession = useSetSession();
+
+  const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
+  const [navMenu, setNavMenu] = useState<HTMLElement | null>(null);
+
+  const visibleItems = navItems.filter((item) => !item.roles || hasRole(session, ...item.roles));
+
+  async function onSignOut() {
+    setUserMenu(null);
+    await signOut().catch(() => undefined);
+    setSession(null);
+    navigate('/sign-in', { replace: true });
+  }
+
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <AppBar position="static" color="inherit" elevation={0}>
-        <Toolbar sx={{ minHeight: 64 }}>
-          <Typography component="span" variant="h3" color="text.primary">
+        <Toolbar sx={{ minHeight: 64, gap: 3 }}>
+          {narrow && visibleItems.length > 1 && (
+            <IconButton aria-label="Open navigation" onClick={(event) => setNavMenu(event.currentTarget)} edge="start">
+              <MenuOutlined />
+            </IconButton>
+          )}
+
+          <Typography component="span" variant="h3" color="text.primary" sx={{ whiteSpace: 'nowrap' }}>
             Housing Scheme Tracker
           </Typography>
+
+          {!narrow && (
+            <Box component="nav" aria-label="Main" sx={{ display: 'flex', gap: 1 }}>
+              {visibleItems.map((item) => (
+                <Button
+                  key={item.to}
+                  component={NavLink}
+                  to={item.to}
+                  end
+                  color="secondary"
+                  sx={{
+                    borderRadius: 0,
+                    borderBottom: 2,
+                    borderColor: 'transparent',
+                    '&.active': { color: 'primary.main', borderColor: 'primary.main' },
+                  }}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </Box>
+          )}
+
+          <Box sx={{ flexGrow: 1 }} />
+
+          {session && (
+            <>
+              {!narrow && (
+                <Typography variant="body2" color="text.secondary" noWrap>
+                  {session.organisation.name}
+                </Typography>
+              )}
+              <Button
+                color="secondary"
+                startIcon={<AccountCircleOutlined />}
+                onClick={(event) => setUserMenu(event.currentTarget)}
+                aria-haspopup="menu"
+                aria-controls={userMenu ? 'user-menu' : undefined}
+              >
+                {narrow ? '' : session.user.name}
+              </Button>
+              <Menu id="user-menu" anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
+                <MenuItem disabled sx={{ '&.Mui-disabled': { opacity: 1 } }}>
+                  <ListItemText
+                    primary={session.user.name}
+                    secondary={`${roleLabels[session.user.role]} · ${session.organisation.name}`}
+                  />
+                </MenuItem>
+                <Divider />
+                <MenuItem onClick={onSignOut}>Sign out</MenuItem>
+              </Menu>
+            </>
+          )}
         </Toolbar>
         <Box aria-hidden sx={{ height: 3, backgroundImage: brandGradient }} />
       </AppBar>
+
+      <Menu anchorEl={navMenu} open={!!navMenu} onClose={() => setNavMenu(null)}>
+        {visibleItems.map((item) => (
+          <MenuItem key={item.to} component={NavLink} to={item.to} end onClick={() => setNavMenu(null)}>
+            {item.label}
+          </MenuItem>
+        ))}
+      </Menu>
+
       <Container component="main" maxWidth={false} sx={{ maxWidth: 1280, py: 4, px: { xs: 2, md: 4 } }}>
         <Outlet />
       </Container>

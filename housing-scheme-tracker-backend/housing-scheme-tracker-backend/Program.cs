@@ -1,6 +1,13 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Threading.RateLimiting;
+using Common.Constants;
+using Common.Serialization;
 using Common.Settings;
+using housing_scheme_tracker_backend.Controllers;
+using housing_scheme_tracker_backend.Security;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using housing_scheme_tracker_bal;
 using housing_scheme_tracker_bal.Abstractions;
 using housing_scheme_tracker_bal.Services;
@@ -53,13 +60,65 @@ builder.Services.AddSerilog((services, logger) =>
             rollOnFileSizeLimit: true,
             fileSizeLimitBytes: settings.FileSizeLimitMb * 1024L * 1024L,
             retainedFileCountLimit: settings.RetainedFileCount);
-});
+}, preserveStaticLogger: true);
 
 // ---- Services ----
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IRequestContext, HttpRequestContext>();
+builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+builder.Services.Configure<OperatorSettings>(builder.Configuration.GetSection(OperatorSettings.SectionName));
 builder.Services.AddBal(builder.Configuration);
-builder.Services.AddControllers();
+
+// Sessions, CSRF and permissions (TSD §5.1 to §5.4).
+builder.Services.AddSessionCookies(builder.Configuration, builder.Environment);
+builder.Services.AddAuthorization(Policies.Configure);
+
+// Sign-in attempts per IP address (TSD §5.1).
+RateLimitSettings rateLimits =
+    builder.Configuration.GetSection(RateLimitSettings.SectionName).Get<RateLimitSettings>() ?? new RateLimitSettings();
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddPolicy(AuthController.SignInRateLimit, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = rateLimits.SignInPerMinute,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+    options.OnRejected = (context, _) => new ValueTask(ErrorResponses.WriteAsync(
+        context.HttpContext, ErrorCodes.TooManyRequests, "Too many attempts. Wait a minute and try again."));
+});
+
+// Trust X-Forwarded-For and X-Forwarded-Proto from Caddy only (TSD §5.5).
+ForwardedHeadersSettings forwarded =
+    builder.Configuration.GetSection(ForwardedHeadersSettings.SectionName).Get<ForwardedHeadersSettings>()
+    ?? new ForwardedHeadersSettings();
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (String network in forwarded.KnownNetworks.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    {
+        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+    }
+});
+
+builder.Services
+    .AddControllers(options =>
+    {
+        options.Filters.Add<PasswordChangeRequiredFilter>();
+        options.Filters.Add<CsrfFilter>();
+    })
+    .AddJsonOptions(options => JsonDefaults.Apply(options.JsonSerializerOptions))
+    .ConfigureApiBehaviorOptions(options =>
+        options.InvalidModelStateResponseFactory = context =>
+            new ObjectResult(ErrorResponses.Body(context.HttpContext, ErrorCodes.BadRequest, "The request is not valid."))
+            {
+                StatusCode = StatusCodes.Status400BadRequest,
+            });
+
 builder.Services.AddApiDocs();
 builder.Services
     .AddHealthChecks()
@@ -68,9 +127,13 @@ builder.Services
 WebApplication app = builder.Build();
 
 // ---- Pipeline ----
+app.UseForwardedHeaders();
 app.UseMiddleware<TraceIdMiddleware>();
 app.UseSerilogRequestLogging(options =>
 {
+    // This host's own logger, not Serilog's global one (which another host could close).
+    options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
+
     options.EnrichDiagnosticContext = (diagnostics, httpContext) =>
         diagnostics.Set("RequestId", httpContext.TraceIdentifier);
 
@@ -86,6 +149,12 @@ app.UseMiddleware<PayloadLoggingMiddleware>();
 app.UseMiddleware<ErrorHandlingMiddleware>();
 
 app.UseApiDocs();
+
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
 app.MapControllers();
 
 // Health checks (TSD §6.4). Blocked from the internet by Caddy.
@@ -93,12 +162,12 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions
 {
     Predicate = _ => false,
     ResponseWriter = WriteHealthAsync,
-});
+}).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = check => check.Tags.Contains("ready"),
     ResponseWriter = WriteHealthAsync,
-});
+}).AllowAnonymous();
 
 await app.RunAsync();
 return 0;

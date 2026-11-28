@@ -1,3 +1,6 @@
+using Common.Settings;
+using housing_scheme_tracker_bal.Services;
+using housing_scheme_tracker_bal.Users;
 using housing_scheme_tracker_dal;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +16,13 @@ public static class DependencyInjection
     public static IServiceCollection AddBal(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddDal(configuration);
+
+        services.Configure<AuthSettings>(configuration.GetSection(AuthSettings.SectionName));
+
+        services.AddSingleton<PasswordHashing>();
+        services.AddScoped<AuditService>();
+        services.AddScoped<AuthService>();
+        services.AddScoped<OperatorService>();
 
         return services;
     }
