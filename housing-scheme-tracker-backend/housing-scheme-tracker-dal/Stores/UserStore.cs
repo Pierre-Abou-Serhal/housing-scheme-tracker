@@ -93,4 +93,44 @@ public sealed class UserStore(Dal dal)
 
     public Task InsertAsync(IClientSessionHandle session, UserDocument user, CancellationToken cancellationToken = default) =>
         Collection.InsertOneAsync(session, user, cancellationToken: cancellationToken);
+
+    /// <summary>The organisation's users by name; removed users only when asked for (FSD §5.9).</summary>
+    public async Task<List<UserDocument>> ListAsync(Guid organisationId, Boolean includeRemoved, CancellationToken cancellationToken = default)
+    {
+        FilterDefinition<UserDocument> filter = Builders<UserDocument>.Filter.Eq(u => u.OrganisationId, organisationId);
+        if (!includeRemoved)
+        {
+            filter &= Builders<UserDocument>.Filter.Eq(u => u.State, Common.Enums.UserState.Active);
+        }
+
+        return await Collection.Find(filter)
+            .Sort(Builders<UserDocument>.Sort.Ascending(u => u.Name).Ascending(u => u.Email))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<UserDocument?> GetAsync(Guid organisationId, Guid id, CancellationToken cancellationToken = default) =>
+        await Collection.Find(u => u.OrganisationId == organisationId && u.Id == id).FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>Active Admins in the organisation, read inside the change's transaction (BRD FR-1.6).</summary>
+    public Task<Int64> CountActiveAdminsAsync(IClientSessionHandle session, Guid organisationId, CancellationToken cancellationToken = default) =>
+        Collection.CountDocumentsAsync(
+            session,
+            u => u.OrganisationId == organisationId && u.State == Common.Enums.UserState.Active && u.Role == Common.Enums.Role.Admin,
+            cancellationToken: cancellationToken);
+
+    /// <summary>Applies <paramref name="update"/> to one user of the organisation, inside a transaction.</summary>
+    public async Task<Boolean> UpdateAsync(
+        IClientSessionHandle session,
+        Guid organisationId,
+        Guid id,
+        UpdateDefinition<UserDocument> update,
+        CancellationToken cancellationToken = default)
+    {
+        UpdateResult result = await Collection.UpdateOneAsync(
+            session,
+            u => u.OrganisationId == organisationId && u.Id == id,
+            update,
+            cancellationToken: cancellationToken);
+        return result.MatchedCount == 1;
+    }
 }

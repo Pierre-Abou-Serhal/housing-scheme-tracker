@@ -41,3 +41,37 @@ export function statusChangedMessage(statusLabel: string): string {
 export function schemeDeletedMessage(name: string): string {
   return `${name} has been deleted.`;
 }
+
+/** M-13: user added (FSD §8). */
+export function userAddedMessage(name: string): string {
+  return `${name} has been added.`;
+}
+
+/** M-16: role changed (FSD §8). */
+export function roleChangedMessage(name: string, role: string): string {
+  return `${name}'s role has been changed to ${role}.`;
+}
+
+/** M-17: user removed (FSD §8). */
+export function userRemovedMessage(name: string): string {
+  return `${name} has been removed.`;
+}
+
+/** M-20: user restored (FSD §8). */
+export function userRestoredMessage(name: string, role: string): string {
+  return `${name} has been restored as ${role}.`;
+}
+
+/**
+ * The message for a failed call: the API's own message (which matches the FSD wording, for example M-14
+ * and M-15), or M-19 with the trace reference for anything unexpected.
+ */
+export function errorMessage(caught: unknown): string {
+  if (caught !== null && typeof caught === 'object' && 'code' in caught && 'status' in caught && 'message' in caught) {
+    if (caught.status !== 0 && caught.code !== 'INTERNAL_ERROR') {
+      return String(caught.message);
+    }
+  }
+  const traceId = caught !== null && typeof caught === 'object' && 'traceId' in caught ? caught.traceId : null;
+  return `${messages.M19_unexpected}${traceId ? ` ${String(traceId)}` : ''}.`;
+}

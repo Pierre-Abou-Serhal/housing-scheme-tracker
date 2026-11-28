@@ -49,6 +49,8 @@ public static class TestUsers
 
         public Task<HttpResponseMessage> DeleteAsync(String path) => SendAsync(HttpMethod.Delete, path, null);
 
+        public Task<HttpResponseMessage> SendPatchAsync(String path, Object body) => SendAsync(HttpMethod.Patch, path, body);
+
         private Task<HttpResponseMessage> SendAsync(HttpMethod method, String path, Object? body)
         {
             HttpRequestMessage request = new(method, path);

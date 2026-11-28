@@ -29,12 +29,12 @@ interface NavItem {
 }
 
 /**
- * Navigation (FSD §2.3). Items are added here as their pages are built: Users and Audit (Admin
- * only) come later. Items a role may not use are hidden, not just disabled.
+ * Navigation (FSD §2.3). Audit (Admin only) is added when its page is built. Items a role may not use are hidden, not just disabled.
  */
 const navItems: NavItem[] = [
   { label: 'Dashboard', to: '/' },
   { label: 'Pipeline', to: '/schemes' },
+  { label: 'Users', to: '/users', roles: ['ADMIN'] },
 ];
 
 /**
@@ -140,6 +140,9 @@ export default function AppLayout() {
                   />
                 </MenuItem>
                 <Divider />
+                <MenuItem component={NavLink} to="/profile" onClick={() => setUserMenu(null)}>
+                  My profile
+                </MenuItem>
                 <MenuItem onClick={onSignOut}>Sign out</MenuItem>
               </Menu>
             </>

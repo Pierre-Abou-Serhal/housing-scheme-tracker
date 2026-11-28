@@ -61,3 +61,9 @@ public sealed class NoHomesException()
 public sealed class VersionConflictException()
     : AppException(ErrorCodes.VersionConflict,
         "Someone else has changed this scheme since you opened it. Reload to see the latest version. Your changes have not been saved.");
+
+public sealed class LastAdminException()
+    : AppException(ErrorCodes.LastAdmin, "Your organisation must have at least one Admin.");
+
+public sealed class NotRemovedException()
+    : AppException(ErrorCodes.NotRemoved, "Only a removed user can be restored.");

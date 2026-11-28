@@ -25,6 +25,7 @@ public static class DependencyInjection
         services.AddScoped<OperatorService>();
         services.AddScoped<SchemeService>();
         services.AddScoped<DashboardService>();
+        services.AddScoped<UserService>();
 
         return services;
     }
