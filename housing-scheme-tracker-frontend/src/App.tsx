@@ -31,6 +31,8 @@ const router = createBrowserRouter([
       { path: 'schemes/new', lazy: async () => ({ Component: (await import('./pages/SchemeFormPage')).default }) },
       { path: 'schemes/:id', lazy: async () => ({ Component: (await import('./pages/SchemeDetailPage')).default }) },
       { path: 'schemes/:id/edit', lazy: async () => ({ Component: (await import('./pages/SchemeFormPage')).default }) },
+      { path: 'users', lazy: async () => ({ Component: (await import('./pages/UsersPage')).default }) },
+      { path: 'profile', lazy: async () => ({ Component: (await import('./pages/ProfilePage')).default }) },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },
