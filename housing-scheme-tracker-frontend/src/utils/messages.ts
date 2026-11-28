@@ -7,6 +7,7 @@ export const messages = {
   M05_currentPasswordIncorrect: 'Your current password is incorrect.',
   M06_passwordsDoNotMatch: 'The passwords do not match.',
   M07_passwordChanged: 'Your password has been changed.',
+  M08_schemeCreated: 'Scheme created.',
   M18_noPermission: 'You do not have permission to do this.',
   M19_unexpected: 'Something went wrong. Please try again. If the problem continues, contact support and quote reference',
   tooManyRequests: 'Too many attempts. Wait a minute and try again.',

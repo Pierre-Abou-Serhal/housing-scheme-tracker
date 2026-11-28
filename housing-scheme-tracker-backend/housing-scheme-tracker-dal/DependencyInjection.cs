@@ -57,6 +57,7 @@ public static class DependencyInjection
         services.AddSingleton<OrganisationStore>();
         services.AddSingleton<UserStore>();
         services.AddSingleton<AuditEventStore>();
+        services.AddSingleton<SchemeStore>();
 
         services.AddSingleton<IndexInitializer>();
         services.AddSingleton<MigrationRunner>();

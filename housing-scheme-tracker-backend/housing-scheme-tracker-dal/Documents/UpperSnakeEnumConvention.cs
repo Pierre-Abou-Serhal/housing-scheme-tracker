@@ -53,6 +53,9 @@ public sealed class UpperSnakeEnumSerializer<TEnum> : SerializerBase<TEnum>
     public override void Serialize(BsonSerializationContext context, BsonSerializationArgs args, TEnum value) =>
         context.Writer.WriteString(ToText[value]);
 
-    /// <summary>The stored text for <paramref name="value"/>, for use in filters.</summary>
+    /// <summary>The stored text for <paramref name="value"/>, for use in filters and aggregations.</summary>
     public static String Text(TEnum value) => ToText[value];
+
+    /// <summary>The value for stored text, for reading aggregation results.</summary>
+    public static TEnum Parse(String text) => FromText[text];
 }

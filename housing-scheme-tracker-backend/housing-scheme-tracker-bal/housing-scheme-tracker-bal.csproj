@@ -9,6 +9,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="housing-scheme-tracker-bal-tests" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\housing-scheme-tracker-dal\housing-scheme-tracker-dal.csproj" />
     </ItemGroup>
 

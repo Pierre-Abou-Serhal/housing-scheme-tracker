@@ -30,4 +30,22 @@ public sealed class OrganisationIsolationTests(TestApiFactory factory)
         whoB.OrganisationId.ShouldBe(b.Organisation.Id);
         a.Organisation.Id.ShouldNotBe(b.Organisation.Id);
     }
+
+    [Fact]
+    public async Task Schemes_of_another_organisation_are_never_listed_totalled_or_returned()
+    {
+        (_, SignedIn adminA) = await CreateSignedInAdminAsync(factory);
+        (_, SignedIn adminB) = await CreateSignedInAdminAsync(factory);
+        System.Text.Json.JsonElement schemeA = await TestSchemes.CreateAsync(adminA, TestSchemes.Request("Belongs to A"));
+
+        System.Text.Json.JsonElement listB = await adminB.Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/schemes");
+        using HttpResponseMessage getFromB = await adminB.Client.GetAsync($"/api/v1/schemes/{schemeA.Id()}");
+
+        listB.GetProperty("totalItems").GetInt64().ShouldBe(0);
+        listB.GetProperty("summary").GetProperty("totals").GetProperty("totalHomes").GetInt32().ShouldBe(0);
+
+        // Reported as not found, exactly as if it did not exist (FSD §4.8).
+        getFromB.StatusCode.ShouldBe(System.Net.HttpStatusCode.NotFound);
+        (await ErrorAsync(getFromB)).Code.ShouldBe("NOT_FOUND");
+    }
 }

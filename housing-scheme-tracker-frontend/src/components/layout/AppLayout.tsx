@@ -29,10 +29,13 @@ interface NavItem {
 }
 
 /**
- * Navigation (FSD §2.3). Items are added here as their pages are built: Pipeline (all roles), then
- * Users and Audit (Admin only). Items a role may not use are hidden, not just disabled.
+ * Navigation (FSD §2.3). Items are added here as their pages are built: Users and Audit (Admin
+ * only) come later. Items a role may not use are hidden, not just disabled.
  */
-const navItems: NavItem[] = [{ label: 'Dashboard', to: '/' }];
+const navItems: NavItem[] = [
+  { label: 'Dashboard', to: '/' },
+  { label: 'Pipeline', to: '/schemes' },
+];
 
 /**
  * Global layout for signed-in pages (FSD §2.3, UI Style Guide §4): a white top bar with the product
@@ -60,14 +63,20 @@ export default function AppLayout() {
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <AppBar position="static" color="inherit" elevation={0}>
-        <Toolbar sx={{ minHeight: 64, gap: 3 }}>
+        <Toolbar sx={{ minHeight: 64, gap: { xs: 1, md: 3 } }}>
           {narrow && visibleItems.length > 1 && (
             <IconButton aria-label="Open navigation" onClick={(event) => setNavMenu(event.currentTarget)} edge="start">
               <MenuOutlined />
             </IconButton>
           )}
 
-          <Typography component="span" variant="h3" color="text.primary" sx={{ whiteSpace: 'nowrap' }}>
+          <Typography
+            component="span"
+            variant="h3"
+            color="text.primary"
+            noWrap
+            sx={{ fontSize: { xs: 16, sm: 18 }, minWidth: 0 }}
+          >
             Housing Scheme Tracker
           </Typography>
 
@@ -78,7 +87,7 @@ export default function AppLayout() {
                   key={item.to}
                   component={NavLink}
                   to={item.to}
-                  end
+                  end={item.to === '/'}
                   color="secondary"
                   sx={{
                     borderRadius: 0,
@@ -102,15 +111,27 @@ export default function AppLayout() {
                   {session.organisation.name}
                 </Typography>
               )}
-              <Button
-                color="secondary"
-                startIcon={<AccountCircleOutlined />}
-                onClick={(event) => setUserMenu(event.currentTarget)}
-                aria-haspopup="menu"
-                aria-controls={userMenu ? 'user-menu' : undefined}
-              >
-                {narrow ? '' : session.user.name}
-              </Button>
+              {narrow ? (
+                <IconButton
+                  aria-label={`Account menu for ${session.user.name}`}
+                  onClick={(event) => setUserMenu(event.currentTarget)}
+                  aria-haspopup="menu"
+                  aria-controls={userMenu ? 'user-menu' : undefined}
+                  edge="end"
+                >
+                  <AccountCircleOutlined />
+                </IconButton>
+              ) : (
+                <Button
+                  color="secondary"
+                  startIcon={<AccountCircleOutlined />}
+                  onClick={(event) => setUserMenu(event.currentTarget)}
+                  aria-haspopup="menu"
+                  aria-controls={userMenu ? 'user-menu' : undefined}
+                >
+                  {session.user.name}
+                </Button>
+              )}
               <Menu id="user-menu" anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)}>
                 <MenuItem disabled sx={{ '&.Mui-disabled': { opacity: 1 } }}>
                   <ListItemText
@@ -129,7 +150,7 @@ export default function AppLayout() {
 
       <Menu anchorEl={navMenu} open={!!navMenu} onClose={() => setNavMenu(null)}>
         {visibleItems.map((item) => (
-          <MenuItem key={item.to} component={NavLink} to={item.to} end onClick={() => setNavMenu(null)}>
+          <MenuItem key={item.to} component={NavLink} to={item.to} end={item.to === '/'} onClick={() => setNavMenu(null)}>
             {item.label}
           </MenuItem>
         ))}

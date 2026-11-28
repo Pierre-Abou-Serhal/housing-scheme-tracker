@@ -12,6 +12,19 @@ export const tenureColours = {
   marketSale: '#0B9444',
 } as const;
 
+/** Status badge colours (UI Style Guide §2.6). Every pair is at least 4.5:1. */
+export const statusColours = {
+  APPRAISAL: { text: '#142435', background: '#E9ECF1', border: undefined },
+  PLANNING: { text: '#1733B0', background: '#EEF2FD', border: undefined },
+  ON_SITE: { text: '#FFFFFF', background: '#1E42DA', border: undefined },
+  ON_HOLD: { text: '#9A5000', background: '#FFF4E0', border: undefined },
+  COMPLETE: { text: '#08752D', background: '#E7F6EC', border: undefined },
+  DROPPED: { text: '#5B6776', background: '#F5F7FA', border: '#D5DBE3' },
+} as const;
+
+/** Neutral surface for table headers, row hover and the totals panel (UI Style Guide §2.2). */
+export const surface = '#F5F7FA';
+
 export const brandGradient =
   'linear-gradient(45deg, #08EC40 0%, #189C93 45%, #1E42DA 80%, #579CFE 100%)';
 

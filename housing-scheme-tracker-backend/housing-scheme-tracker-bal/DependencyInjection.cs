@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddScoped<AuditService>();
         services.AddScoped<AuthService>();
         services.AddScoped<OperatorService>();
+        services.AddScoped<SchemeService>();
 
         return services;
     }

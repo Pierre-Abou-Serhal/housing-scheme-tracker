@@ -37,6 +37,26 @@ public sealed class IndexInitializer(Dal dal)
                 new CreateIndexOptions { Name = "users_organisation_state_name" }),
         ], cancellationToken);
 
+        await dal.Collection<SchemeDocument>(Collections.Schemes).Indexes.CreateManyAsync(
+        [
+            new CreateIndexModel<SchemeDocument>(
+                Builders<SchemeDocument>.IndexKeys.Ascending(s => s.OrganisationId).Ascending(s => s.Name),
+                new CreateIndexOptions { Name = SchemeStore.NameIndex, Unique = true, Collation = CaseInsensitive }),
+            new CreateIndexModel<SchemeDocument>(
+                Builders<SchemeDocument>.IndexKeys
+                    .Ascending(s => s.OrganisationId).Ascending(s => s.Status).Descending(s => s.UpdatedAt),
+                new CreateIndexOptions { Name = "schemes_organisation_status_updated" }),
+            new CreateIndexModel<SchemeDocument>(
+                new BsonDocument { { "organisationId", 1 }, { "status", 1 }, { "metrics.totalGdv", -1 } },
+                new CreateIndexOptions { Name = "schemes_organisation_status_gdv" }),
+            new CreateIndexModel<SchemeDocument>(
+                new BsonDocument { { "organisationId", 1 }, { "status", 1 }, { "metrics.totalHomes", -1 } },
+                new CreateIndexOptions { Name = "schemes_organisation_status_homes" }),
+            new CreateIndexModel<SchemeDocument>(
+                new BsonDocument { { "organisationId", 1 }, { "status", 1 }, { "metrics.affordablePercentHomes", -1 } },
+                new CreateIndexOptions { Name = "schemes_organisation_status_affordable" }),
+        ], cancellationToken);
+
         await dal.Collection<AuditEventDocument>(Collections.AuditEvents).Indexes.CreateManyAsync(
         [
             new CreateIndexModel<AuditEventDocument>(

@@ -35,8 +35,8 @@ public sealed class NotFoundException(String message = "This item could not be f
 public sealed class DuplicateEmailException()
     : AppException(ErrorCodes.DuplicateEmail, "A user with this email address already exists.");
 
-public sealed class DuplicateNameException(String message)
-    : AppException(ErrorCodes.DuplicateName, message);
+public sealed class DuplicateNameException(String message, IReadOnlyList<FieldError>? fields = null)
+    : AppException(ErrorCodes.DuplicateName, message, fields);
 
 public sealed class TooManyRequestsException()
     : AppException(ErrorCodes.TooManyRequests, "Too many attempts. Wait a minute and try again.");
