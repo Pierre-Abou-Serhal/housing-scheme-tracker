@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Scheme, SchemeDetailsInput } from '../../services/schemeService';
+import { groupDigits } from '../../utils/numberInput';
 import { tenureLabels, tenures, type Tenure } from '../../utils/schemeMetrics';
 
 // The scheme form's rules, mirroring FSD §4.1 with the same messages. The API checks them again.
@@ -19,6 +20,26 @@ function hasAtMostPence(value: string): boolean {
   const cleaned = value.replace(/[£,\s]/g, '');
   const point = cleaned.indexOf('.');
   return point === -1 || cleaned.length - point - 1 <= 2;
+}
+
+/**
+ * The homes and average value of one tenure line for the live totals, or null when either is not valid
+ * (FSD §4.1), so a mistyped figure never shows a huge GDV while the user is still typing. Empty fields
+ * count as 0.
+ */
+export function liveTenureLine(homesText: string, valueText: string): { homes: number; averageValue: number } | null {
+  const homes = parseHomes(homesText) ?? 0;
+  if (!Number.isInteger(homes) || homes < 0 || homes > MAX_HOMES) {
+    return null;
+  }
+  if (homes === 0 || valueText.trim() === '') {
+    return { homes, averageValue: 0 };
+  }
+  const value = parseMoney(valueText);
+  if (value === null || value < 0 || value > MAX_AVERAGE_VALUE || !hasAtMostPence(valueText)) {
+    return null;
+  }
+  return { homes, averageValue: value };
 }
 
 /** Homes as typed. Returns null when empty, NaN when not a number. */
@@ -127,14 +148,18 @@ export function toSchemeInput(values: SchemeFormValues): SchemeDetailsInput {
   };
 }
 
-/** Form values for editing an existing scheme. Average values are blank where a tenure has no homes. */
+/**
+ * Form values for editing an existing scheme, with thousands separators as the fields show them while
+ * typing. Average values are blank where a tenure has no homes.
+ */
 export function toFormValues(scheme: Scheme): SchemeFormValues {
   const lines = {} as SchemeFormValues['tenures'];
   for (const tenure of tenures as Tenure[]) {
     const line = scheme.tenures[tenure];
+    const average = Number(line.averageValue);
     lines[tenure] = {
-      homes: String(line.homes),
-      averageValue: line.homes > 0 ? String(Number(line.averageValue)) : '',
+      homes: groupDigits(String(line.homes)),
+      averageValue: line.homes > 0 ? groupDigits(Number.isInteger(average) ? String(average) : average.toFixed(2)) : '',
     };
   }
 

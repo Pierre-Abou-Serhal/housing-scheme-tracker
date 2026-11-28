@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Controller, useForm, useWatch, type FieldPath } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -17,6 +17,8 @@ import {
   TableRow,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import { ApiError } from '../../services/apiClient';
 import ConflictAlert from '../shared/ConflictAlert';
@@ -26,8 +28,9 @@ import { surface } from '../../theme';
 import { formatMoney } from '../../utils/formatMoney';
 import { formatHomes, formatPercent } from '../../utils/formatNumbers';
 import { messages } from '../../utils/messages';
+import { formatTypedNumber } from '../../utils/numberInput';
 import { calculateTotals, tenureLabels, tenures, type Tenure, type TenureLineInput } from '../../utils/schemeMetrics';
-import { parseHomes, parseMoney, schemeSchema, toSchemeInput, type SchemeFormValues } from './schemeSchema';
+import { liveTenureLine, parseHomes, schemeSchema, toSchemeInput, type SchemeFormValues } from './schemeSchema';
 
 interface SchemeFormProps {
   defaultValues: SchemeFormValues;
@@ -37,6 +40,12 @@ interface SchemeFormProps {
   /** Discards the unsaved changes and loads the latest version, after a conflicting edit (FSD §4.5). */
   onReload?: () => void;
 }
+
+/**
+ * Text cells next to the small (40 px) inputs: padded to sit level with the input's text, whether or not
+ * an error message is shown under a field.
+ */
+const textBesideInput = { pt: '16px' } as const;
 
 /** Field ids, so the error summary can link to each field. */
 function fieldId(path: string): string {
@@ -48,6 +57,8 @@ function fieldId(path: string): string {
  * is not on this form. Errors are shown next to each field and summarised at the top (FSD §5.6).
  */
 export default function SchemeForm({ defaultValues, submitLabel, onSubmit, onCancel, onReload }: SchemeFormProps) {
+  // Below 600 px the tenure mix is one card per tenure instead of a table, so nothing scrolls sideways.
+  const phone = useMediaQuery(useTheme().breakpoints.down('sm'));
   const { control, handleSubmit, setError, setValue, formState } = useForm<SchemeFormValues>({
     resolver: zodResolver(schemeSchema),
     defaultValues,
@@ -77,17 +88,19 @@ export default function SchemeForm({ defaultValues, submitLabel, onSubmit, onCan
     }
   }, [watchedTenures, setValue]);
 
+  // Live totals from the valid lines only; a line with an invalid figure counts as nothing and shows
+  // no GDV until it is corrected.
   const live = useMemo(() => {
     const lines = {} as Record<Tenure, TenureLineInput>;
+    const invalid = new Set<Tenure>();
     for (const tenure of tenures) {
-      const homes = parseHomes(watchedTenures[tenure].homes);
-      const value = parseMoney(watchedTenures[tenure].averageValue);
-      lines[tenure] = {
-        homes: homes !== null && Number.isInteger(homes) && homes >= 0 ? homes : 0,
-        averageValue: value !== null && value >= 0 ? String(value) : '0',
-      };
+      const line = liveTenureLine(watchedTenures[tenure].homes, watchedTenures[tenure].averageValue);
+      if (line === null) {
+        invalid.add(tenure);
+      }
+      lines[tenure] = { homes: line?.homes ?? 0, averageValue: String(line?.averageValue ?? 0) };
     }
-    return calculateTotals(lines);
+    return { ...calculateTotals(lines), invalid };
   }, [watchedTenures]);
 
   // Ask before leaving with unsaved changes (BRD FR-2.6); not while saving, which navigates away itself.
@@ -165,53 +178,94 @@ export default function SchemeForm({ defaultValues, submitLabel, onSubmit, onCan
 
         <Stack spacing={2}>
           <Typography variant="h2">Tenure mix</Typography>
-          <TableContainer component={Paper} variant="outlined">
-            <Table size="small" aria-label="Tenure mix">
-              <TableHead sx={{ bgcolor: surface }}>
-                <TableRow>
-                  <TableCell>Tenure</TableCell>
-                  <TableCell>Number of homes</TableCell>
-                  <TableCell>Average value</TableCell>
-                  <TableCell align="right">GDV</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {tenures.map((tenure) => {
-                  const noHomes = (parseHomes(watchedTenures[tenure].homes) ?? 0) === 0;
-                  return (
-                    <TableRow key={tenure}>
-                      <TableCell component="th" scope="row" sx={{ whiteSpace: 'nowrap' }}>
+          {phone ? (
+            <Stack spacing={1.5}>
+              {tenures.map((tenure) => {
+                const noHomes = (parseHomes(watchedTenures[tenure].homes) ?? 0) === 0;
+                return (
+                  <Paper key={tenure} variant="outlined" component="fieldset" sx={{ m: 0, p: 2, minWidth: 0 }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1} sx={{ mb: 2 }}>
+                      <Typography component="legend" variant="h3" sx={{ p: 0, float: 'left' }}>
                         {tenureLabels[tenure]}
-                      </TableCell>
-                      <TableCell sx={{ minWidth: 120 }}>
-                        <TextInput
-                          control={control}
-                          name={`tenures.${tenure}.homes`}
-                          label={`${tenureLabels[tenure]} homes`}
-                          hiddenLabel
-                          numeric
-                        />
-                      </TableCell>
-                      <TableCell sx={{ minWidth: 170 }}>
-                        <TextInput
-                          control={control}
-                          name={`tenures.${tenure}.averageValue`}
-                          label={`${tenureLabels[tenure]} average value`}
-                          hiddenLabel
-                          numeric
-                          money
-                          disabled={noHomes}
-                        />
-                      </TableCell>
-                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                        {formatMoney(live.gdv[tenure])}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
+                        GDV {live.invalid.has(tenure) ? '–' : formatMoney(live.gdv[tenure])}
+                      </Typography>
+                    </Stack>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: '2fr 3fr', gap: 1.5, alignItems: 'start', clear: 'both' }}>
+                      <TextInput control={control} name={`tenures.${tenure}.homes`} label="Homes" numeric />
+                      <TextInput
+                        control={control}
+                        name={`tenures.${tenure}.averageValue`}
+                        label="Average value"
+                        numeric
+                        money
+                        disabled={noHomes}
+                      />
+                    </Box>
+                  </Paper>
+                );
+              })}
+            </Stack>
+          ) : (
+            <TableContainer component={Paper} variant="outlined">
+              {/*
+                Fixed column widths, so the live GDV figures never resize the columns while typing, and
+                cells aligned to the top, so an error under one field does not move the others.
+              */}
+              <Table size="small" aria-label="Tenure mix" sx={{ tableLayout: 'fixed', minWidth: 600 }}>
+                <colgroup>
+                  <col style={{ width: '22%' }} />
+                  <col style={{ width: '24%' }} />
+                  <col style={{ width: '29%' }} />
+                  <col style={{ width: '25%' }} />
+                </colgroup>
+                <TableHead sx={{ bgcolor: surface }}>
+                  <TableRow>
+                    <TableCell>Tenure</TableCell>
+                    <TableCell>Number of homes</TableCell>
+                    <TableCell>Average value</TableCell>
+                    <TableCell align="right">GDV</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {tenures.map((tenure) => {
+                    const noHomes = (parseHomes(watchedTenures[tenure].homes) ?? 0) === 0;
+                    return (
+                      <TableRow key={tenure} sx={{ '& > td, & > th': { verticalAlign: 'top' } }}>
+                        <TableCell component="th" scope="row" sx={textBesideInput}>
+                          {tenureLabels[tenure]}
+                        </TableCell>
+                        <TableCell>
+                          <TextInput
+                            control={control}
+                            name={`tenures.${tenure}.homes`}
+                            label={`${tenureLabels[tenure]} homes`}
+                            hiddenLabel
+                            numeric
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <TextInput
+                            control={control}
+                            name={`tenures.${tenure}.averageValue`}
+                            label={`${tenureLabels[tenure]} average value`}
+                            hiddenLabel
+                            numeric
+                            money
+                            disabled={noHomes}
+                          />
+                        </TableCell>
+                        <TableCell align="right" sx={{ ...textBesideInput, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
+                          {live.invalid.has(tenure) ? '–' : formatMoney(live.gdv[tenure])}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
 
           <Box
             aria-live="polite"
@@ -279,6 +333,7 @@ function TextInput({ control, name, label, required, hiddenLabel, numeric, money
         <TextField
           {...field}
           value={field.value as string}
+          onChange={numeric ? (event) => field.onChange(formatNumberChange(event, field.value as string)) : field.onChange}
           id={fieldId(name)}
           label={hiddenLabel ? undefined : label}
           required={required}
@@ -299,6 +354,24 @@ function TextInput({ control, name, label, required, hiddenLabel, numeric, money
       )}
     />
   );
+}
+
+/**
+ * Formats a number field as the user types (thousands separators) and puts the cursor back next to the
+ * same digit once React has shown the new text.
+ */
+function formatNumberChange(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>, previous: string): string {
+  const input = event.target;
+  const inputType = (event.nativeEvent as InputEvent).inputType;
+  const { value, caret } = formatTypedNumber(input.value, input.selectionStart ?? input.value.length, previous, inputType);
+  if (value !== input.value || caret !== input.selectionStart) {
+    requestAnimationFrame(() => {
+      if (document.activeElement === input) {
+        input.setSelectionRange(caret, caret);
+      }
+    });
+  }
+  return value;
 }
 
 /** Every error message with its field path, in form order. */

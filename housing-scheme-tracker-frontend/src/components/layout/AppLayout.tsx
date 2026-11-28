@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router';
+import { NavLink, Outlet, Link as RouterLink, useNavigate } from 'react-router';
 import {
   AppBar,
   Box,
@@ -17,6 +17,7 @@ import {
 } from '@mui/material';
 import AccountCircleOutlined from '@mui/icons-material/AccountCircleOutlined';
 import MenuOutlined from '@mui/icons-material/MenuOutlined';
+import Logo from '../shared/Logo';
 import { brandGradient } from '../../theme';
 import { hasRole, useSession, useSetSession } from '../../hooks/useSession';
 import { roleLabels, signOut, type Role } from '../../services/authService';
@@ -71,15 +72,17 @@ export default function AppLayout() {
             </IconButton>
           )}
 
-          <Typography
-            component="span"
-            variant="h3"
-            color="text.primary"
-            noWrap
-            sx={{ fontSize: { xs: 16, sm: 18 }, minWidth: 0 }}
+          <Box
+            component={RouterLink}
+            to="/"
+            aria-label="Housing Scheme Tracker, Dashboard"
+            sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0, color: 'text.primary', textDecoration: 'none' }}
           >
-            Housing Scheme Tracker
-          </Typography>
+            <Logo height={narrow ? 22 : 26} title={null} />
+            <Typography component="span" variant="h3" noWrap sx={{ fontSize: { xs: 16, sm: 18 }, minWidth: 0 }}>
+              Housing Scheme Tracker
+            </Typography>
+          </Box>
 
           {!narrow && (
             <Box component="nav" aria-label="Main" sx={{ display: 'flex', gap: 1 }}>
