@@ -157,7 +157,7 @@
           "Auth"
         ],
         "summary": "Signs in with email and password and starts a session cookie.",
-        "description": "Returns the user, their organisation and the CSRF token to send as \u0060X-CSRF-Token\u0060\r\n            on every later POST, PUT, PATCH and DELETE.",
+        "description": "Returns the user, their organisation and the CSRF token to send as \u0060X-CSRF-Token\u0060\n            on every later POST, PUT, PATCH and DELETE.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -312,7 +312,7 @@
         "tags": [
           "Dashboard"
         ],
-        "summary": "Headline figures and tenure mix for active schemes, and homes and GDV by status (all statuses\r\nexcept Dropped), split by tenure.",
+        "summary": "Headline figures and tenure mix for active schemes, and homes and GDV by status (all statuses\nexcept Dropped), split by tenure.",
         "responses": {
           "200": {
             "description": "OK",
@@ -332,7 +332,7 @@
         "tags": [
           "Export"
         ],
-        "summary": "Downloads every scheme matching the search and filter, in the chosen order, as CSV (FSD \u00A77). Takes the\r\nsame \u0060q\u0060, \u0060status\u0060, \u0060sort\u0060 and \u0060order\u0060 as \u0060GET /schemes\u0060, and ignores paging.",
+        "summary": "Downloads every scheme matching the search and filter, in the chosen order, as CSV (FSD \u00A77). Takes the\nsame \u0060q\u0060, \u0060status\u0060, \u0060sort\u0060 and \u0060order\u0060 as \u0060GET /schemes\u0060, and ignores paging.",
         "parameters": [
           {
             "name": "q",
@@ -468,7 +468,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Search text: any part of the name, address lines, town or postcode, ignoring case.\r\n            Postcodes match with or without the space.",
+            "description": "Search text: any part of the name, address lines, town or postcode, ignoring case.\n            Postcodes match with or without the space.",
             "schema": {
               "type": "string"
             }
@@ -476,7 +476,7 @@
           {
             "name": "status",
             "in": "query",
-            "description": "Statuses to include, repeatable (\u0060?status=PLANNING\u0026status=ON_SITE\u0060).\r\n            Defaults to the four active statuses.",
+            "description": "Statuses to include, repeatable (\u0060?status=PLANNING\u0026status=ON_SITE\u0060).\n            Defaults to the four active statuses.",
             "schema": {
               "type": "array",
               "items": {
@@ -487,7 +487,7 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "\u0060name\u0060, \u0060status\u0060 (lifecycle order), \u0060totalHomes\u0060,\r\n            \u0060affordablePercentHomes\u0060, \u0060totalGdv\u0060 or \u0060updatedAt\u0060 (default). Ties are broken by name.",
+            "description": "\u0060name\u0060, \u0060status\u0060 (lifecycle order), \u0060totalHomes\u0060,\n            \u0060affordablePercentHomes\u0060, \u0060totalGdv\u0060 or \u0060updatedAt\u0060 (default). Ties are broken by name.",
             "schema": {
               "type": "string"
             }

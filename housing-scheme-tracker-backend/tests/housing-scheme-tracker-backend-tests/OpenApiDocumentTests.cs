@@ -39,9 +39,15 @@ public sealed class OpenApiDocumentTests(TestApiFactory factory)
             $"{RelativePath} is out of date. Run the backend tests with UPDATE_OPENAPI=1, then `npm run gen:api`, and commit both files.");
     }
 
-    /// <summary>Indented JSON with LF line endings and a final newline, so the file is stable on every OS.</summary>
+    /// <summary>
+    /// Indented JSON with LF line endings and a final newline, so the file is the same on every OS. Line
+    /// endings inside text are made LF too: Swashbuckle joins the lines of XML comments with the operating
+    /// system's line ending, so descriptions would otherwise differ between Windows and Linux.
+    /// </summary>
     private static String Normalise(String json) =>
-        JsonNode.Parse(json)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }).ReplaceLineEndings("\n") + "\n";
+        JsonNode.Parse(json)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true })
+            .ReplaceLineEndings("\n")
+            .Replace(@"\r\n", @"\n", StringComparison.Ordinal) + "\n";
 
     private static String RepositoryRoot()
     {
