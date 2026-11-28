@@ -15,6 +15,7 @@ export const schemeKeys = {
   all: ['schemes'] as const,
   list: (statuses: SchemeStatus[], page: number) => ['schemes', 'list', statuses.join(','), page] as const,
   detail: (id: string) => ['schemes', 'detail', id] as const,
+  history: (id: string) => ['schemes', 'history', id] as const,
 };
 
 /** One page of the pipeline with its totals. The previous page stays visible while the next loads. */
@@ -49,6 +50,7 @@ export function useUpdateScheme(id: string) {
     mutationFn: ({ input, version }: { input: SchemeDetailsInput; version: number }) => updateScheme(id, input, version),
     onSuccess: (scheme: Scheme) => {
       queryClient.setQueryData(schemeKeys.detail(scheme.id), scheme);
+      void queryClient.invalidateQueries({ queryKey: schemeKeys.history(scheme.id) });
       return queryClient.invalidateQueries({ queryKey: [...schemeKeys.all, 'list'] });
     },
   });
@@ -61,6 +63,7 @@ export function useChangeStatus(id: string) {
       changeStatus(id, toStatus, comment, version),
     onSuccess: (scheme: Scheme) => {
       queryClient.setQueryData(schemeKeys.detail(scheme.id), scheme);
+      void queryClient.invalidateQueries({ queryKey: schemeKeys.history(scheme.id) });
       return queryClient.invalidateQueries({ queryKey: [...schemeKeys.all, 'list'] });
     },
   });
@@ -72,6 +75,8 @@ export function useDeleteScheme(id: string) {
     mutationFn: (version: number) => deleteScheme(id, version),
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: schemeKeys.detail(id) });
+      queryClient.removeQueries({ queryKey: schemeKeys.history(id) });
+      void queryClient.invalidateQueries({ queryKey: ['audit'] });
       return queryClient.invalidateQueries({ queryKey: [...schemeKeys.all, 'list'] });
     },
   });
