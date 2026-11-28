@@ -1,4 +1,5 @@
-import { apiFetch } from './apiClient';
+import { apiDownload, apiFetch } from './apiClient';
+import { viewToApiQuery, type PipelineView } from '../utils/pipelineView';
 import type { SchemeStatus } from '../utils/schemeStatus';
 import type { Tenure } from '../utils/schemeMetrics';
 
@@ -97,12 +98,29 @@ export interface SchemeDetailsInput {
   tenures: Record<Tenure, { homes: number; averageValue: string }>;
 }
 
-export async function listSchemes(statuses: SchemeStatus[], page: number): Promise<SchemeList> {
-  const query = new URLSearchParams();
-  statuses.forEach((status) => query.append('status', status));
-  query.set('page', String(page));
-  const { data } = await apiFetch<SchemeList>(`/api/v1/schemes?${query.toString()}`);
+/** One page of the pipeline for a view (FSD §10.5). */
+export async function listSchemes(view: PipelineView): Promise<SchemeList> {
+  const { data } = await apiFetch<SchemeList>(`/api/v1/schemes?${viewToApiQuery(view).toString()}`);
   return data;
+}
+
+/**
+ * Downloads every scheme matching the view's search and filter, in its order, as CSV (FSD §6.7, §10.6),
+ * and saves it with the file name the server gives.
+ */
+export async function exportPipeline(view: PipelineView): Promise<void> {
+  const { blob, fileName } = await apiDownload(`/api/v1/schemes/export?${viewToApiQuery(view, false).toString()}`);
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName ?? 'pipeline.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
 }
 
 export async function getScheme(id: string): Promise<Scheme> {

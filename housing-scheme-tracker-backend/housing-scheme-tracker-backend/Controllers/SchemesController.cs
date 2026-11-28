@@ -3,6 +3,7 @@ using Common.Contracts.Errors;
 using Common.Contracts.Schemes;
 using Common.Enums;
 using Common.Exceptions;
+using housing_scheme_tracker_bal.Schemes;
 using housing_scheme_tracker_bal.Services;
 using housing_scheme_tracker_backend.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -15,8 +16,13 @@ namespace housing_scheme_tracker_backend.Controllers;
 public sealed class SchemesController(SchemeService schemeService, AuditService auditService) : BaseApiController
 {
     /// <summary>The pipeline: one page of schemes, with totals for every matching scheme.</summary>
+    /// <param name="q">Search text: any part of the name, address lines, town or postcode, ignoring case.
+    /// Postcodes match with or without the space.</param>
     /// <param name="status">Statuses to include, repeatable (<c>?status=PLANNING&amp;status=ON_SITE</c>).
     /// Defaults to the four active statuses.</param>
+    /// <param name="sort"><c>name</c>, <c>status</c> (lifecycle order), <c>totalHomes</c>,
+    /// <c>affordablePercentHomes</c>, <c>totalGdv</c> or <c>updatedAt</c> (default). Ties are broken by name.</param>
+    /// <param name="order"><c>asc</c> or <c>desc</c> (default).</param>
     /// <param name="page">Page number, from 1.</param>
     /// <param name="pageSize">1 to 100; default 50.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
@@ -25,24 +31,14 @@ public sealed class SchemesController(SchemeService schemeService, AuditService 
     [ProducesResponseType<SchemeListResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest)]
     public Task<SchemeListResponse> List(
+        [FromQuery] String? q,
         [FromQuery] String[]? status,
+        [FromQuery] String? sort,
+        [FromQuery] String? order,
         [FromQuery] Int32 page = 1,
         [FromQuery] Int32 pageSize = SchemeService.DefaultPageSize,
-        CancellationToken cancellationToken = default)
-    {
-        List<SchemeStatus> statuses = [];
-        foreach (String code in status ?? [])
-        {
-            if (!SchemeStatusExtensions.TryParseCode(code, out SchemeStatus parsed))
-            {
-                throw new BadRequestException($"'{code}' is not a scheme status.");
-            }
-
-            statuses.Add(parsed);
-        }
-
-        return schemeService.ListAsync(statuses, page, pageSize, cancellationToken);
-    }
+        CancellationToken cancellationToken = default) =>
+        schemeService.ListAsync(PipelineView.Parse(status, q, sort, order), page, pageSize, cancellationToken);
 
     /// <summary>Creates a scheme. It starts at Appraisal.</summary>
     [HttpPost]

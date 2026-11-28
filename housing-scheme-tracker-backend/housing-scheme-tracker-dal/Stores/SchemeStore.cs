@@ -108,29 +108,26 @@ public sealed class SchemeStore(Dal dal)
             .AnyAsync(cancellationToken);
     }
 
-    /// <summary>One page of schemes with the given statuses, most recently updated first.</summary>
-    public async Task<List<SchemeDocument>> ListAsync(
-        Guid organisationId,
-        IReadOnlyCollection<SchemeStatus> statuses,
-        Int32 skip,
-        Int32 limit,
-        CancellationToken cancellationToken = default) =>
-        await Collection.Find(Filter(organisationId, statuses))
-            .Sort(Builders<SchemeDocument>.Sort.Descending(s => s.UpdatedAt).Ascending(s => s.Name))
-            .Skip(skip)
-            .Limit(limit)
-            .ToListAsync(cancellationToken);
+    /// <summary>One page of matching schemes, in the requested order (FSD §5.4, §10.5).</summary>
+    public async Task<List<SchemeDocument>> ListAsync(SchemeQuery query, Int32 skip, Int32 limit, CancellationToken cancellationToken = default) =>
+        await Sorted(query).Skip(skip).Limit(limit).AppendStage<SchemeDocument>(UnsetStatusOrder).ToListAsync(cancellationToken);
 
-    public Task<Int64> CountAsync(
-        Guid organisationId, IReadOnlyCollection<SchemeStatus> statuses, CancellationToken cancellationToken = default) =>
-        Collection.CountDocumentsAsync(Filter(organisationId, statuses), cancellationToken: cancellationToken);
+    /// <summary>
+    /// Every matching scheme, in the requested order, read one batch at a time so a large export never sits
+    /// in memory (TSD §4.4).
+    /// </summary>
+    public Task<IAsyncCursor<SchemeDocument>> StreamAsync(SchemeQuery query, CancellationToken cancellationToken = default) =>
+        Sorted(query).AppendStage<SchemeDocument>(UnsetStatusOrder).ToCursorAsync(cancellationToken);
+
+    public Task<Int64> CountAsync(SchemeQuery query, CancellationToken cancellationToken = default) =>
+        Collection.CountDocumentsAsync(Filter(query.OrganisationId, query.Statuses, query.Search), cancellationToken: cancellationToken);
 
     /// <summary>
     /// Homes and GDV per tenure for each status, over every matching scheme (TSD §4.4). <c>$sum</c> on
     /// Decimal128 values is exact.
     /// </summary>
     public async Task<List<StatusTotalsRow>> TotalsByStatusAsync(
-        Guid organisationId, IReadOnlyCollection<SchemeStatus> statuses, CancellationToken cancellationToken = default)
+        Guid organisationId, IReadOnlyCollection<SchemeStatus> statuses, String? search = null, CancellationToken cancellationToken = default)
     {
         BsonDocument group = new() { { "_id", "$status" }, { "count", new BsonDocument("$sum", 1) } };
         foreach (Tenure tenure in TenureExtensions.All)
@@ -141,7 +138,7 @@ public sealed class SchemeStore(Dal dal)
         }
 
         List<BsonDocument> rows = await Collection.Aggregate()
-            .Match(Filter(organisationId, statuses))
+            .Match(Filter(organisationId, statuses, search))
             .Group(group)
             .ToListAsync(cancellationToken);
 
@@ -159,7 +156,74 @@ public sealed class SchemeStore(Dal dal)
         & Builders<SchemeDocument>.Filter.Eq(s => s.Id, id)
         & Builders<SchemeDocument>.Filter.Eq(s => s.Version, expectedVersion);
 
-    private static FilterDefinition<SchemeDocument> Filter(Guid organisationId, IReadOnlyCollection<SchemeStatus> statuses) =>
-        Builders<SchemeDocument>.Filter.Eq(s => s.OrganisationId, organisationId)
-        & Builders<SchemeDocument>.Filter.In(s => s.Status, statuses);
+    private const String StatusOrderField = "statusOrder";
+
+    private static readonly BsonDocument UnsetStatusOrder = new("$unset", StatusOrderField);
+
+    /// <summary>
+    /// The matching schemes in order. Sorting by status uses lifecycle order (FSD §3.6), worked out from the
+    /// stored code. Sorting by name ignores case. Ties are broken by name, then by id, so pages never overlap.
+    /// </summary>
+    private IAggregateFluent<BsonDocument> Sorted(SchemeQuery query)
+    {
+        String field = query.Sort switch
+        {
+            SchemeSort.Name => "name",
+            SchemeSort.Status => StatusOrderField,
+            SchemeSort.TotalHomes => "metrics.totalHomes",
+            SchemeSort.AffordablePercentHomes => "metrics.affordablePercentHomes",
+            SchemeSort.TotalGdv => "metrics.totalGdv",
+            _ => "updatedAt",
+        };
+
+        Int32 direction = query.Descending ? -1 : 1;
+        BsonDocument sort = new() { { field, direction } };
+        if (field != "name")
+        {
+            sort.Add("name", 1);
+        }
+
+        sort.Add("_id", 1);
+
+        // Names compare ignoring case, both for the name sort and for breaking ties.
+        AggregateOptions options = new() { Collation = IndexInitializer.CaseInsensitive };
+        IAggregateFluent<BsonDocument> pipeline = Collection.Aggregate(options)
+            .Match(Filter(query.OrganisationId, query.Statuses, query.Search))
+            .As<BsonDocument>();
+
+        if (query.Sort == SchemeSort.Status)
+        {
+            BsonArray lifecycle = new(SchemeStatusExtensions.All.Select(status => status.Code()));
+            pipeline = pipeline.AppendStage<BsonDocument>(new BsonDocument("$addFields",
+                new BsonDocument(StatusOrderField, new BsonDocument("$indexOfArray", new BsonArray { lifecycle, "$status" }))));
+        }
+
+        return pipeline.Sort(sort);
+    }
+
+    /// <summary>
+    /// The organisation's schemes with these statuses and, when given, containing the search text anywhere in
+    /// the lower-case search copy (TSD §4.2). The text is escaped, so it is never read as a pattern.
+    /// </summary>
+    private static FilterDefinition<SchemeDocument> Filter(Guid organisationId, IReadOnlyCollection<SchemeStatus> statuses, String? search = null)
+    {
+        FilterDefinition<SchemeDocument> filter = Builders<SchemeDocument>.Filter.Eq(s => s.OrganisationId, organisationId)
+                                                  & Builders<SchemeDocument>.Filter.In(s => s.Status, statuses);
+
+        if (!String.IsNullOrWhiteSpace(search))
+        {
+            String pattern = System.Text.RegularExpressions.Regex.Escape(search.Trim().ToLowerInvariant());
+            filter &= Builders<SchemeDocument>.Filter.Regex(s => s.SearchText, new BsonRegularExpression(pattern, "i"));
+        }
+
+        return filter;
+    }
 }
+
+/// <summary>What the pipeline shows: statuses, optional search text, and order (FSD §5.4, §10.5).</summary>
+public sealed record SchemeQuery(
+    Guid OrganisationId,
+    IReadOnlyCollection<SchemeStatus> Statuses,
+    String? Search,
+    SchemeSort Sort,
+    Boolean Descending);

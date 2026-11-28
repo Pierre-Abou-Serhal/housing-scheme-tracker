@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router';
 import {
   Alert,
@@ -17,22 +18,27 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
 import AddOutlined from '@mui/icons-material/AddOutlined';
+import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
+import PipelineToolbar from '../components/schemes/PipelineToolbar';
 import PipelineTotals from '../components/schemes/PipelineTotals';
-import StatusFilter from '../components/schemes/StatusFilter';
+import { useNotify } from '../components/shared/Notifications';
 import StatusBadge from '../components/shared/StatusBadge';
 import { hasRole, useSession } from '../hooks/useSession';
 import { useSchemeList } from '../hooks/useSchemes';
-import type { SchemeSummary } from '../services/schemeService';
+import { exportPipeline, type SchemeSummary } from '../services/schemeService';
 import { surface } from '../theme';
 import { formatDate } from '../utils/formatDate';
 import { formatMoney } from '../utils/formatMoney';
 import { formatHomes, formatPercent } from '../utils/formatNumbers';
-import { isDefaultFilter, statusesFromQuery, type SchemeStatus } from '../utils/schemeStatus';
+import { errorMessage } from '../utils/messages';
+import { isFiltered, nextSort, viewFromParams, viewToParams, type PipelineView, type SchemeSort } from '../utils/pipelineView';
+import type { SchemeStatus } from '../utils/schemeStatus';
 
 const numeric = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
 
@@ -45,39 +51,69 @@ function affordable(scheme: SchemeSummary): string {
 }
 
 /**
- * Pipeline (FSD S-04): the organisation's schemes filtered by status, with totals for every matching
- * scheme. The filter and page are kept in the page address, so a view can be bookmarked or shared.
- * Search, sorting and CSV export arrive with a later feature.
+ * Pipeline (FSD S-04): the organisation's schemes, searched, filtered by status and sorted, with totals for
+ * every matching scheme, and a CSV export of exactly that list. The search, filter, sort and page are kept
+ * in the page address, so a view can be bookmarked or shared and the browser Back button works.
  */
 export default function PipelinePage() {
   const theme = useTheme();
   const narrow = useMediaQuery(theme.breakpoints.down('md'));
   const navigate = useNavigate();
+  const notify = useNotify();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: session } = useSession();
   const canCreate = hasRole(session, 'ADMIN', 'EDITOR');
+  const [exporting, setExporting] = useState(false);
 
-  const statuses = statusesFromQuery(searchParams.getAll('status'));
-  const page = Math.max(1, Number(searchParams.get('page')) || 1);
-  const list = useSchemeList(statuses, page);
+  const view = viewFromParams(searchParams);
+  const list = useSchemeList(view);
 
-  function setFilter(next: SchemeStatus[]) {
-    const params = new URLSearchParams();
-    if (next.length > 0 && !isDefaultFilter(next)) {
-      next.forEach((status) => params.append('status', status));
+  /** Changes the view. Changing the search, filter or sort goes back to page 1 (FSD §5.4). */
+  const update = useCallback(
+    (change: Partial<PipelineView>, replace = false) => {
+      setSearchParams(
+        (current) => {
+          const before = viewFromParams(current);
+          const page = change.page ?? 1;
+          return viewToParams({ ...before, ...change, page });
+        },
+        { replace },
+      );
+    },
+    [setSearchParams],
+  );
+
+  // Starting or clearing a search adds a history entry; refining one replaces it, so Back skips each
+  // half-typed search but still returns to the list as it was before searching.
+  const searching = view.q !== '';
+  const onSearch = useCallback((q: string) => update({ q }, searching && q !== ''), [update, searching]);
+  const setFilter = (statuses: SchemeStatus[]) => update({ statuses });
+  const setPage = (page: number) => update({ page });
+  const sortBy = (column: SchemeSort) => update(nextSort(view, column));
+  const reset = () => update({ q: '', statuses: [] });
+
+  async function onExport() {
+    setExporting(true);
+    try {
+      await exportPipeline(view);
+    } catch (caught) {
+      notify(errorMessage(caught), 'error');
+    } finally {
+      setExporting(false);
     }
-    setSearchParams(params);
   }
 
-  function setPage(next: number) {
-    const params = new URLSearchParams(searchParams);
-    if (next > 1) {
-      params.set('page', String(next));
-    } else {
-      params.delete('page');
-    }
-    setSearchParams(params);
-  }
+  const header = (column: SchemeSort, label: string, align: 'left' | 'right' = 'left') => (
+    <TableCell align={align} sortDirection={view.sort === column ? view.order : false}>
+      <TableSortLabel
+        active={view.sort === column}
+        direction={view.sort === column ? view.order : column === 'name' || column === 'status' ? 'asc' : 'desc'}
+        onClick={() => sortBy(column)}
+      >
+        {label}
+      </TableSortLabel>
+    </TableCell>
+  );
 
   const newScheme = canCreate && (
     <Button variant="contained" startIcon={<AddOutlined />} component={RouterLink} to="/schemes/new">
@@ -89,17 +125,27 @@ export default function PipelinePage() {
     <Stack spacing={3}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap spacing={2}>
         <Typography variant="h1">Pipeline</Typography>
-        {newScheme}
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          <Button
+            variant="outlined"
+            color="secondary"
+            startIcon={<FileDownloadOutlined />}
+            onClick={() => void onExport()}
+            disabled={exporting}
+          >
+            {exporting ? 'Exporting…' : 'Export CSV'}
+          </Button>
+          {newScheme}
+        </Stack>
       </Stack>
 
-      <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
-        <StatusFilter value={statuses} onChange={setFilter} />
-        {!isDefaultFilter(statuses) && (
-          <Link component="button" variant="body2" onClick={() => setFilter([])}>
-            Reset filters
-          </Link>
-        )}
-      </Stack>
+      <PipelineToolbar
+        view={view}
+        onSearch={onSearch}
+        onFilter={setFilter}
+        onSort={(sort, order) => update({ sort, order })}
+        onReset={reset}
+      />
 
       {list.isError && <Alert severity="error">The pipeline could not be loaded. Please try again.</Alert>}
 
@@ -113,7 +159,7 @@ export default function PipelinePage() {
           <PipelineTotals summary={list.data.summary} />
 
           {list.data.items.length === 0 ? (
-            <EmptyState filtered={!isDefaultFilter(statuses) || list.data.summary.schemeCount > 0} onReset={() => setFilter([])} action={newScheme} />
+            <EmptyState filtered={isFiltered(view)} onReset={reset} action={newScheme} />
           ) : narrow ? (
             <Stack spacing={1.5}>
               {list.data.items.map((scheme) => (
@@ -121,7 +167,7 @@ export default function PipelinePage() {
                   <CardActionArea onClick={() => navigate(`/schemes/${scheme.id}`)}>
                     <CardContent>
                       <Stack direction="row" justifyContent="space-between" spacing={1} alignItems="flex-start">
-                        <Typography variant="h3" component="p">
+                        <Typography variant="h3" component="p" sx={{ overflowWrap: 'anywhere' }}>
                           {scheme.name}
                         </Typography>
                         <StatusBadge status={scheme.status} onHoldFrom={scheme.onHoldFromStatus} />
@@ -143,13 +189,13 @@ export default function PipelinePage() {
               <Table aria-label="Schemes">
                 <TableHead sx={{ bgcolor: surface }}>
                   <TableRow>
-                    <TableCell>Name</TableCell>
+                    {header('name', 'Name')}
                     <TableCell>Location</TableCell>
-                    <TableCell>Status</TableCell>
-                    <TableCell align="right">Total homes</TableCell>
-                    <TableCell align="right">Affordable</TableCell>
-                    <TableCell align="right">Total GDV</TableCell>
-                    <TableCell>Last updated</TableCell>
+                    {header('status', 'Status')}
+                    {header('totalHomes', 'Total homes', 'right')}
+                    {header('affordablePercentHomes', 'Affordable', 'right')}
+                    {header('totalGdv', 'Total GDV', 'right')}
+                    {header('updatedAt', 'Last updated')}
                   </TableRow>
                 </TableHead>
                 <TableBody>

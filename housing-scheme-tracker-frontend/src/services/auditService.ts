@@ -1,3 +1,4 @@
+import type { components } from './api.generated';
 import { apiFetch } from './apiClient';
 import type { Metrics, TenureFigures } from './schemeService';
 import type { SchemeStatus } from '../utils/schemeStatus';
@@ -5,16 +6,8 @@ import type { Tenure } from '../utils/schemeMetrics';
 
 // Shapes of FSD §10.5 (scheme history) and §10.8 (audit).
 
-export type AuditAction =
-  | 'SCHEME_CREATED'
-  | 'SCHEME_UPDATED'
-  | 'STATUS_CHANGED'
-  | 'SCHEME_DELETED'
-  | 'USER_ADDED'
-  | 'ROLE_CHANGED'
-  | 'USER_REMOVED'
-  | 'USER_RESTORED'
-  | 'PASSWORD_RESET';
+/** Audit action codes, from the API's own types (api.generated.ts). */
+export type AuditAction = components['schemas']['AuditAction'];
 
 export interface AuditChange {
   field: string;
@@ -27,7 +20,7 @@ export interface AuditEvent {
   id: string;
   occurredAt: string;
   actor: { id: string | null; name: string };
-  entityType: 'SCHEME' | 'USER';
+  entityType: components['schemas']['AuditEntityType'];
   entityId: string;
   entityLabel: string;
   action: AuditAction;
