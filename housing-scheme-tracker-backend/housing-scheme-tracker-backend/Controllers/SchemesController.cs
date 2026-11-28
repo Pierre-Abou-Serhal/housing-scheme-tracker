@@ -1,3 +1,4 @@
+using Common.Contracts.Audit;
 using Common.Contracts.Errors;
 using Common.Contracts.Schemes;
 using Common.Enums;
@@ -11,7 +12,7 @@ namespace housing_scheme_tracker_backend.Controllers;
 
 /// <summary>Schemes (FSD §10.5).</summary>
 [Route($"{RoutePrefix}/schemes")]
-public sealed class SchemesController(SchemeService schemeService) : BaseApiController
+public sealed class SchemesController(SchemeService schemeService, AuditService auditService) : BaseApiController
 {
     /// <summary>The pipeline: one page of schemes, with totals for every matching scheme.</summary>
     /// <param name="status">Statuses to include, repeatable (<c>?status=PLANNING&amp;status=ON_SITE</c>).
@@ -98,4 +99,21 @@ public sealed class SchemesController(SchemeService schemeService) : BaseApiCont
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound)]
     public Task<SchemeResponse> Get(Guid id, CancellationToken cancellationToken) =>
         schemeService.GetAsync(id, cancellationToken);
+
+    /// <summary>A scheme's history, newest first. A deleted scheme's history is under Audit, for Admins.</summary>
+    /// <param name="id">The scheme.</param>
+    /// <param name="page">Page number, from 1.</param>
+    /// <param name="pageSize">1 to 100; default 25.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    [HttpGet("{id:guid}/history")]
+    [Authorize(Policy = Policies.RequireSignedIn)]
+    [ProducesResponseType<AuditEventPageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound)]
+    public Task<AuditEventPageResponse> History(
+        Guid id,
+        [FromQuery] Int32 page = 1,
+        [FromQuery] Int32 pageSize = AuditService.DefaultPageSize,
+        CancellationToken cancellationToken = default) =>
+        auditService.SchemeHistoryAsync(id, page, pageSize, cancellationToken);
 }

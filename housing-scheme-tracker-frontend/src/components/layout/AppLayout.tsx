@@ -35,6 +35,7 @@ const navItems: NavItem[] = [
   { label: 'Dashboard', to: '/' },
   { label: 'Pipeline', to: '/schemes' },
   { label: 'Users', to: '/users', roles: ['ADMIN'] },
+  { label: 'Audit', to: '/audit', roles: ['ADMIN'] },
 ];
 
 /**

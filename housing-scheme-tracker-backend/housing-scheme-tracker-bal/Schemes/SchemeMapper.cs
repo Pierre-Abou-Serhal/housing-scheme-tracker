@@ -83,11 +83,7 @@ public static class SchemeMapper
             scheme.Postcode,
             scheme.Status,
             scheme.OnHoldFromStatus,
-            new TenuresResponse(
-                Figures(Tenure.SocialRent),
-                Figures(Tenure.AffordableRent),
-                Figures(Tenure.SharedOwnership),
-                Figures(Tenure.MarketSale)),
+            ToTenures(mix, metrics),
             ToResponse(metrics),
             allowedTransitions,
             scheme.Version,
@@ -95,6 +91,16 @@ public static class SchemeMapper
             new PersonRef(scheme.CreatedBy.Id, scheme.CreatedBy.Name),
             Utc(scheme.UpdatedAt),
             new PersonRef(scheme.UpdatedBy.Id, scheme.UpdatedBy.Name));
+    }
+
+    /// <summary>Each tenure's homes, average value, GDV and shares.</summary>
+    public static TenuresResponse ToTenures(TenureMix mix, SchemeMetrics metrics)
+    {
+        return new TenuresResponse(
+            Figures(Tenure.SocialRent),
+            Figures(Tenure.AffordableRent),
+            Figures(Tenure.SharedOwnership),
+            Figures(Tenure.MarketSale));
 
         TenureFiguresResponse Figures(Tenure tenure)
         {

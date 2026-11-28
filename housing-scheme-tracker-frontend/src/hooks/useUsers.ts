@@ -13,7 +13,10 @@ function useUserMutation<TArgs, TResult>(action: (args: TArgs) => Promise<TResul
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: action,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: usersKey }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['audit'] });
+      return queryClient.invalidateQueries({ queryKey: usersKey });
+    },
   });
 }
 
