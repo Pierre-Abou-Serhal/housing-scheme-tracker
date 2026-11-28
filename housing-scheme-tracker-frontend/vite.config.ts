@@ -15,6 +15,21 @@ export default defineConfig({
       '/health': { target: apiTarget, changeOrigin: false },
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Libraries change less often than the app, so keep them in their own files: browsers can then
+        // keep them cached across releases.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/ },
+            { name: 'mui', test: /node_modules[\\/](@mui|@emotion)[\\/]/ },
+            { name: 'charts', test: /node_modules[\\/](recharts|d3-[a-z-]+|victory-vendor)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/setupTests.ts'],

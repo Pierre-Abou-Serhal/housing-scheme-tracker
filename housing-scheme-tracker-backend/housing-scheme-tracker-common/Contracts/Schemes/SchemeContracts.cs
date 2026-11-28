@@ -135,3 +135,31 @@ public sealed record UpdateSchemeRequest(
 
 /// <summary>Body of <c>POST /schemes/{id}/status</c> (FSD §10.5). To resume, send the status it was on hold from.</summary>
 public sealed record ChangeStatusRequest(String? ToStatus, String? Comment, Int32? Version);
+
+/// <summary>Headline figures for active schemes (FSD §5.3, BRD FR-6.1).</summary>
+public sealed record DashboardHeadlineResponse(
+    Int32 ActiveSchemes,
+    Int32 TotalHomes,
+    [property: JsonConverter(typeof(MoneyJsonConverter))] Decimal TotalGdv,
+    Int32 AffordableHomes,
+    [property: JsonConverter(typeof(PercentJsonConverter))] Decimal? AffordablePercentHomes,
+    [property: JsonConverter(typeof(PercentJsonConverter))] Decimal? AffordablePercentValue);
+
+public sealed record TenureShareResponse(
+    Int32 Homes,
+    [property: JsonConverter(typeof(PercentJsonConverter))] Decimal? ShareOfHomes);
+
+public sealed record TenureMixResponse(
+    TenureShareResponse SocialRent,
+    TenureShareResponse AffordableRent,
+    TenureShareResponse SharedOwnership,
+    TenureShareResponse MarketSale);
+
+/// <summary>
+/// Response of <c>GET /dashboard</c> (FSD §10.6). <see cref="Headline"/> and <see cref="TenureMix"/> cover
+/// active schemes; <see cref="ByStatus"/> covers every status except Dropped, in lifecycle order.
+/// </summary>
+public sealed record DashboardResponse(
+    DashboardHeadlineResponse Headline,
+    IReadOnlyList<StatusTotalsResponse> ByStatus,
+    TenureMixResponse TenureMix);

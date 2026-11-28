@@ -1,16 +1,13 @@
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 import AppLayout from './components/layout/AppLayout';
 import RequireSession from './components/shared/RequireSession';
-import DashboardPage from './pages/DashboardPage';
 import ForcedPasswordChangePage from './pages/ForcedPasswordChangePage';
-import PipelinePage from './pages/PipelinePage';
-import SchemeDetailPage from './pages/SchemeDetailPage';
-import SchemeFormPage from './pages/SchemeFormPage';
 import SignInPage from './pages/SignInPage';
 
 /**
  * The app's pages (FSD §2.2). A data router is used so that pages can block navigation while a form
- * has unsaved changes (BRD FR-2.6).
+ * has unsaved changes (BRD FR-2.6). Pages inside the app are loaded on first visit, so the sign-in page
+ * stays small and the chart library is only downloaded with the Dashboard.
  */
 const router = createBrowserRouter([
   { path: '/sign-in', element: <SignInPage /> },
@@ -29,11 +26,11 @@ const router = createBrowserRouter([
       </RequireSession>
     ),
     children: [
-      { index: true, element: <DashboardPage /> },
-      { path: 'schemes', element: <PipelinePage /> },
-      { path: 'schemes/new', element: <SchemeFormPage /> },
-      { path: 'schemes/:id', element: <SchemeDetailPage /> },
-      { path: 'schemes/:id/edit', element: <SchemeFormPage /> },
+      { index: true, lazy: async () => ({ Component: (await import('./pages/DashboardPage')).default }) },
+      { path: 'schemes', lazy: async () => ({ Component: (await import('./pages/PipelinePage')).default }) },
+      { path: 'schemes/new', lazy: async () => ({ Component: (await import('./pages/SchemeFormPage')).default }) },
+      { path: 'schemes/:id', lazy: async () => ({ Component: (await import('./pages/SchemeDetailPage')).default }) },
+      { path: 'schemes/:id/edit', lazy: async () => ({ Component: (await import('./pages/SchemeFormPage')).default }) },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },
