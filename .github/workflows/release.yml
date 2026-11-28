@@ -1,0 +1,316 @@
+# Release and deploy to Production on every push to main (TSD §9).
+#
+#   backend ─┐
+#            ├─► images ─► deploy ─► release
+#   frontend ┘
+#
+# If any job fails, the later jobs do not run: nothing is deployed and no release is created.
+# Set-up of the VPS and of the secrets used here: deploy/README.md.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    # Pushes that only change Markdown (the documents, the deploy guide) do not release (TSD §9.1).
+    paths-ignore:
+      - "**/*.md"
+
+# Two releases never run at the same time. A newer push waits for the current one to finish.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  VERSION: 1.0.${{ github.run_number }}
+  REGISTRY: ghcr.io
+
+jobs:
+  backend:
+    name: Backend build and test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: housing-scheme-tracker-backend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore
+
+      # Warnings are reported but do not fail the build (TSD §3.2).
+      - name: Build
+        run: dotnet build --configuration Release --no-restore
+
+      # Integration tests start a real MongoDB 8 replica set with Testcontainers (TSD §10).
+      - name: Test
+        run: dotnet test --configuration Release --no-build --logger "console;verbosity=normal"
+
+      - name: Check for vulnerable packages
+        run: |
+          dotnet list package --vulnerable --include-transitive | tee vulnerable.txt
+          if grep -q "has the following vulnerable packages" vulnerable.txt; then
+            echo "::error::Vulnerable NuGet packages found."
+            exit 1
+          fi
+
+  frontend:
+    name: Frontend build and test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: housing-scheme-tracker-frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: housing-scheme-tracker-frontend/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npx vite build
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+
+  images:
+    name: Build, scan and push ${{ matrix.name }} image
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: api
+            context: housing-scheme-tracker-backend
+            dockerfile: housing-scheme-tracker-backend/housing-scheme-tracker-backend/Dockerfile
+          - name: web
+            context: housing-scheme-tracker-frontend
+            dockerfile: housing-scheme-tracker-frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@v7
+
+      # Image names must be lower case; the GitHub owner name may not be.
+      - name: Image name
+        id: image
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "name=${REGISTRY}/${owner}/housing-scheme-tracker-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+          echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Build once and load it locally, so the exact image that is scanned is the one pushed.
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          load: true
+          push: false
+          build-args: |
+            APP_VERSION=${{ env.VERSION }}
+            GIT_SHA=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ env.VERSION }}
+            ${{ steps.image.outputs.name }}:sha-${{ steps.image.outputs.sha }}
+            ${{ steps.image.outputs.name }}:latest
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+      # Fail on HIGH or CRITICAL issues that have a fix available (TSD §5.7).
+      - name: Scan with Trivy
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.76.2 image \
+            --exit-code 1 \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --no-progress \
+            "${{ steps.image.outputs.name }}:${{ env.VERSION }}"
+
+      - name: Push
+        run: docker push --all-tags "${{ steps.image.outputs.name }}"
+
+  deploy:
+    name: Deploy to Production
+    needs: images
+    runs-on: ubuntu-latest
+    # No approval rules: the deploy runs as soon as the images are pushed (TSD §9.3).
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SSH_HOST: ${{ secrets.PROD_HOST }}
+      SSH_PORT: ${{ secrets.PROD_SSH_PORT || '22' }}
+      SSH_USER: ${{ secrets.PROD_SSH_USER }}
+      APP_DIR: /opt/hst
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check secrets
+        run: |
+          missing=""
+          for name in PROD_HOST PROD_SSH_USER PROD_SSH_KEY PROD_SSH_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets:$missing. See deploy/README.md."
+            exit 1
+          fi
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_SSH_USER: ${{ secrets.PROD_SSH_USER }}
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+
+      - name: Set up SSH
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host production
+            HostName $SSH_HOST
+            Port $SSH_PORT
+            User $SSH_USER
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+          EOF
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+
+      # The .env file already on the VPS is never overwritten (TSD §9.3).
+      - name: Copy deployment files
+        run: |
+          # $APP_DIR is meant to expand on the runner.
+          # shellcheck disable=SC2029
+          ssh production "mkdir -p '$APP_DIR/mongo'"
+          scp docker-compose.yml Caddyfile "production:$APP_DIR/"
+          scp mongo/init-replica-set.js "production:$APP_DIR/mongo/"
+
+      - name: Deploy
+        run: |
+          # Runner values ($APP_DIR, $VERSION, the registry token) expand here; values escaped
+          # as \$ expand on the VPS. The script travels over stdin, so the token never appears
+          # in a process list.
+          # shellcheck disable=SC2087
+          ssh production "bash -s" <<EOF
+          set -euo pipefail
+          cd "$APP_DIR"
+
+          if [ ! -f .env ]; then
+            echo "::error::$APP_DIR/.env is missing. See deploy/README.md."
+            exit 1
+          fi
+
+          # The API runs as the non-root user 1654 and writes its logs here (TSD §6.2).
+          mkdir -p logs/api
+          docker run --rm -v "$APP_DIR/logs/api:/target" alpine:3 chown 1654:1654 /target
+
+          previous="\$(grep -E '^HST_VERSION=' .env | cut -d= -f2- || true)"
+          if grep -qE '^HST_VERSION=' .env; then
+            sed -i "s/^HST_VERSION=.*/HST_VERSION=$VERSION/" .env
+          else
+            echo "HST_VERSION=$VERSION" >> .env
+          fi
+          echo "Deploying $VERSION (previous: \${previous:-none})"
+
+          # Sign in to GHCR with this run's short-lived token, pull, then sign out again.
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin
+          pull_status=0
+          docker compose pull || pull_status=\$?
+          docker logout ghcr.io
+          if [ "\$pull_status" -ne 0 ]; then
+            sed -i "s/^HST_VERSION=.*/HST_VERSION=\${previous}/" .env
+            echo "::error::Could not pull the images for $VERSION."
+            exit 1
+          fi
+
+          docker compose up -d --no-build --remove-orphans
+
+          # Wait up to 2 minutes for the API to be ready, MongoDB included (TSD §9.3).
+          for attempt in \$(seq 1 24); do
+            if docker compose exec -T api dotnet housing-scheme-tracker-backend.dll --healthcheck ready; then
+              echo "Version $VERSION is ready."
+              docker image prune -f > /dev/null
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "::error::Version $VERSION did not become ready."
+          docker compose logs --tail 100 api || true
+          if [ -n "\${previous}" ] && [ "\${previous}" != "$VERSION" ]; then
+            echo "Rolling back to \${previous}."
+            sed -i "s/^HST_VERSION=.*/HST_VERSION=\${previous}/" .env
+            docker compose up -d --no-build --remove-orphans
+          fi
+          exit 1
+          EOF
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f ~/.ssh/id_deploy
+
+  release:
+    name: Create GitHub Release
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The notes are the message of the head commit of the push (TSD §9.2).
+      - name: Create tag and release
+        run: |
+          printf '%s\n' "$COMMIT_MESSAGE" > notes.md
+          gh release create "v${VERSION}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "v${VERSION}" \
+            --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}

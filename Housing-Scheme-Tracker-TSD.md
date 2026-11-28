@@ -3,7 +3,7 @@
 | Item | Detail |
 |---|---|
 | Document | Technical Specification Document |
-| Version | 1.5 |
+| Version | 1.6 |
 | Date | 28 November 2026 |
 | Status | **Final — approved** |
 | Based on | [Housing-Scheme-Tracker-BRD.md](Housing-Scheme-Tracker-BRD.md) v1.5, [Housing-Scheme-Tracker-FSD.md](Housing-Scheme-Tracker-FSD.md) v1.3 and [Housing-Scheme-Tracker-UI-Style-Guide.md](Housing-Scheme-Tracker-UI-Style-Guide.md) v1.1 |
@@ -18,6 +18,7 @@
 | 1.3 | 28 November 2026 | Technical decisions (§12) approved. Document finalised. |
 | 1.4 | 28 November 2026 | Frontend styling now follows the UI Style Guide v1.1 (§2.3, §3.1, §3.3). |
 | 1.5 | 28 November 2026 | Logs changed from compact JSON to readable text (`api-.log`). Successful health probes logged at Debug. Optional request/response payload logging with secrets masked (`Logging__LogPayloads`, `Logging__PayloadMaxBytes`) (§5.7, §6.1, §6.2, §8.4, T-15). |
+| 1.6 | 28 November 2026 | CI/CD implemented (§9): images also tagged `latest`; SSH user from the `PROD_SSH_USER` secret (port optional); GHCR sign-in with the run's `GITHUB_TOKEN` instead of a token stored on the VPS; readiness checked with `--healthcheck ready` inside the API container; image build argument renamed `APP_VERSION`; `.env` owned by the deploy user; set-up guide in `deploy/README.md` (§3.1, §5.7, §8.1, §9.2, §9.3, T-13). |
 
 ---
 
@@ -154,7 +155,9 @@ One Git repository (monorepo) holding **two separate projects**: the backend and
 ├─ logs/                                     (created at run time; git-ignored)
 │  └─ api/                                   (Serilog log files from the api container)
 ├─ .github/workflows/
-│  └─ release.yml
+│  └─ release.yml                            (release and deploy, §9)
+├─ deploy/
+│  └─ README.md                              (one-time VPS and secrets set-up, operations guide)
 ├─ .gitignore                                (includes .env and logs/)
 ├─ Housing-Scheme-Tracker-BRD.md
 ├─ Housing-Scheme-Tracker-FSD.md
@@ -547,7 +550,7 @@ When a user changes their own password, a new stamp is written and **their curre
 
 | Item | Implementation |
 |---|---|
-| Configuration and secrets | **One `.env` file** next to the root `docker-compose.yml` (§8.4). In production it lives at `/opt/hst/.env` (owner `root`, permissions `600`). It is never committed. `.env.example` lists every variable without real values. GitHub Actions holds only the SSH and registry details (§9.3). |
+| Configuration and secrets | **One `.env` file** next to the root `docker-compose.yml` (§8.4). In production it lives at `/opt/hst/.env` (owner: the deploy user, which updates `HST_VERSION` on each deploy; permissions `600`). It is never committed. `.env.example` lists every variable without real values. GitHub Actions holds only the SSH and registry details (§9.3). |
 | Frontend | Has no configuration and no secrets (§2.3). |
 | Logging | Passwords, temporary passwords, password hashes, cookies, CSRF tokens and the `Authorization` header are never logged. Headers are never logged. When payload logging is on (§6.2), `PayloadRedactor` masks the values of `password`, `currentPassword`, `newPassword`, `temporaryPassword`, `passwordHash`, `csrfToken`, `securityStamp`, `apiKey`, `token` and `authorization` at any depth, and JSON that cannot be parsed is not logged at all. Tests check this. |
 | Containers | Run as a non-root user. Read-only root file system where possible. |
@@ -638,8 +641,8 @@ When a user changes their own password, a new stamp is written and **their curre
 - Build context: `housing-scheme-tracker-backend/`.
 - Multi-stage build: `mcr.microsoft.com/dotnet/sdk:10.0` to restore, build and publish; `mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled` (a minimal, non-root image without a shell) to run.
 - Listens on port `8080`. Writes log files to `/logs`.
-- Health check calls `/health/live`. Chiseled images have no `curl`, so the API includes a small `--healthcheck` command-line mode.
-- Build arguments `VERSION` and `GIT_SHA` are written into image labels and into every log entry (§6.2).
+- Chiseled images have no `curl`, so the API includes a small command-line health check mode: `--healthcheck` calls `/health/live` (used by Docker's `HEALTHCHECK`) and `--healthcheck ready` calls `/health/ready`, MongoDB included (used by the deploy step, §9.3).
+- Build arguments `APP_VERSION` and `GIT_SHA` are written into image labels, and `APP_VERSION` into every log entry (§6.2). The argument is not called `VERSION`, because MSBuild would read it as the assembly version.
 
 ### 8.2 `web` image (`housing-scheme-tracker-frontend/Dockerfile`)
 
@@ -712,22 +715,35 @@ The FSD's values (30 minutes, 5 attempts, 15 minutes, 72 hours) are the defaults
 | Job | Steps |
 |---|---|
 | `backend` | Set up .NET 10 → `dotnet restore` → `dotnet build` (warnings are reported but do not fail the build, §3.2) → unit tests → integration tests (Testcontainers starts a real MongoDB 8 replica set) → `dotnet list package --vulnerable`. |
-| `frontend` | Set up Node 24 → `npm ci` → lint (ESLint) → type-check (`tsc --noEmit`) → check the generated API types are up to date → Vitest unit tests → `vite build` → `npm audit --audit-level=high`. |
-| `images` (after both pass) | Build both images with `VERSION` and `GIT_SHA` → Trivy scan → push to GHCR with tags `1.0.<run number>` and `sha-<short sha>`, using the built-in `GITHUB_TOKEN` (`packages: write`). |
-| `deploy` (after `images`) | Runs **without approval** (§9.3). |
+| `frontend` | Set up Node 24 → `npm ci` → lint (ESLint) → type-check (`tsc --noEmit`) → Vitest unit tests → `vite build` → `npm audit --audit-level=high`. A check that the generated API types (`api.generated.ts`) are up to date is added once the API has endpoints to generate them from. |
+| `images` (after both pass, one run per image) | Build each image once with `APP_VERSION` and `GIT_SHA`, and load it locally → Trivy scan of that exact image (`aquasec/trivy`, fails on fixable HIGH or CRITICAL issues) → push to GHCR with tags `1.0.<run number>`, `sha-<short sha>` and `latest`, using the built-in `GITHUB_TOKEN` (`packages: write`). Builds use the GitHub Actions layer cache. |
+| `deploy` (after `images`) | Runs **without approval**, in the GitHub environment `production` (§9.3). |
 | `release` (after `deploy` succeeds) | Create Git tag `v1.0.<run number>` on the pushed commit and a **GitHub Release** of the same name. The release notes are the **message of the head commit** of the push (`github.event.head_commit.message`). If a push contains several commits, only the last commit's message is used. |
 
 If any job fails, the later jobs do not run: nothing is deployed and no release is created.
 
 ### 9.3 Deploy step
 
-1. Connect to the VPS over SSH using the `PROD_SSH_KEY`, `PROD_HOST` and `PROD_SSH_KNOWN_HOSTS` secrets. A dedicated `deploy` user may only run Docker Compose in `/opt/hst`.
-2. Copy `docker-compose.yml`, `Caddyfile` and `mongo/init-replica-set.js` to `/opt/hst`. The `.env` file already on the VPS is never overwritten.
-3. Make sure `/opt/hst/logs/api` exists and is writable by UID 1654 (§6.2).
-4. Set `HST_VERSION=1.0.<run number>` in `.env`, then `docker compose pull` and `docker compose up -d`.
-5. Poll `/health/ready` for up to 2 minutes. If it never becomes ready, set `HST_VERSION` back to the previous value, run `docker compose up -d`, and fail the job.
+1. Check that the secrets exist, and stop with a clear error if one is missing:
 
-The VPS signs in to GHCR with a read-only token (`read:packages`) stored on the VPS.
+   | Secret | Purpose |
+   |---|---|
+   | `PROD_HOST` | VPS host name or IP address |
+   | `PROD_SSH_USER` | SSH user, normally `deploy`: a user in the `docker` group that owns `/opt/hst` |
+   | `PROD_SSH_KEY` | Private key used only for deploys |
+   | `PROD_SSH_KNOWN_HOSTS` | The VPS's host key, so the connection is verified (`StrictHostKeyChecking yes`) |
+   | `PROD_SSH_PORT` | Optional; defaults to 22 |
+
+2. Copy `docker-compose.yml`, `Caddyfile` and `mongo/init-replica-set.js` to `/opt/hst`. The `.env` file already on the VPS is never overwritten. If it is missing, the deploy stops.
+3. Make sure `/opt/hst/logs/api` exists and is owned by UID 1654 (§6.2). The deploy user has no `sudo`, so the ownership is set with a short-lived `alpine` container.
+4. Set `HST_VERSION=1.0.<run number>` in `.env`, remembering the previous value.
+5. Sign in to GHCR with the run's own short-lived `GITHUB_TOKEN` (`packages: read`), run `docker compose pull`, then sign out again. **No registry token is stored on the VPS.** If the pull fails, `HST_VERSION` is put back and the job fails.
+6. `docker compose up -d --no-build --remove-orphans`.
+7. Run `--healthcheck ready` inside the API container every 5 seconds for up to 2 minutes (§8.1). This checks MongoDB too, and avoids going through Caddy, which blocks `/health/*` from public addresses. If it never becomes ready, print the last 100 API log lines, set `HST_VERSION` back to the previous value, run `docker compose up -d`, and fail the job. When it is ready, unused images are pruned.
+
+The remote script is sent to the VPS over SSH's standard input, so the registry token never appears in a process list or in the job log.
+
+The one-time set-up of the VPS and of these secrets, and day-to-day operations, are described in [`deploy/README.md`](deploy/README.md).
 
 **Rollback by hand:** set `HST_VERSION` to the previous version in `/opt/hst/.env` and run `docker compose up -d`. Data migrations must therefore never stop the previous version from reading the data (§4.1, §4.6).
 
@@ -775,6 +791,6 @@ These are choices made in this document. They have been reviewed and approved.
 | T-10 | Shouldly instead of FluentAssertions for test assertions. | FluentAssertions moved to a paid licence for commercial use. Shouldly is free. |
 | T-11 | No backups. **Risk accepted:** if the VPS or its disk is lost, or data is damaged, the data cannot be recovered. | Backups are out of scope for this project. Migrations are written so they never destroy data (§4.6). |
 | T-12 | Swagger UI is available in Production as well as Local. | Lets you call the API by hand anywhere. It grants no access: every call still needs a session and CSRF token, or the operator key. |
-| T-13 | Every push to `main` releases and deploys, with version `1.0.<run number>`, no approval, and the head commit message as release notes. Markdown-only pushes are skipped. | Fast, simple releases for a single maintainer. Tests and the image scan still have to pass first. |
+| T-13 | Every push to `main` releases and deploys, with version `1.0.<run number>` (images also tagged `latest`), no approval, and the head commit message as release notes. Markdown-only pushes are skipped. | Fast, simple releases for a single maintainer. Tests and the image scan still have to pass first. |
 | T-14 | One root Compose file for all services, with MongoDB published on `127.0.0.1:27017`. | One file for local and production. The database can be inspected from the VPS or a developer machine, but is never reachable from the internet. |
 | T-15 | Serilog writes its own rotated **text** log files to `./logs/api`, as well as to the console, in a readable one-entry-per-block format with the trace ID on every entry. Request and response bodies can be logged, with secrets masked, by setting `Logging__LogPayloads=true`. | Log files survive container replacement and can be read straight from the host without tools. Payload logging helps investigate problems without a code change, and is off by default to protect privacy and disk space. |

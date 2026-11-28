@@ -13,11 +13,12 @@ using System.Globalization;
 using Serilog;
 using Serilog.Events;
 
-// The chiseled runtime image has no shell or curl, so Docker's HEALTHCHECK runs the API
-// itself in this mode (TSD §8.1).
-if (args is ["--healthcheck"])
+// The chiseled runtime image has no shell or curl, so health checks run the API itself in this
+// mode (TSD §8.1): `--healthcheck` for liveness (Docker), `--healthcheck ready` for readiness
+// including MongoDB (the deploy step, TSD §9.3).
+if (args is ["--healthcheck", ..])
 {
-    return await RunHealthCheckAsync();
+    return await RunHealthCheckAsync(args is [_, "ready"] ? "/health/ready" : "/health/live");
 }
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -118,14 +119,14 @@ static Task WriteHealthAsync(HttpContext context, HealthReport report)
     return context.Response.WriteAsync(JsonSerializer.Serialize(body, JsonSerializerOptions.Web));
 }
 
-static async Task<Int32> RunHealthCheckAsync()
+static async Task<Int32> RunHealthCheckAsync(String path)
 {
     String port = Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS")?.Split(';')[0] ?? "8080";
 
     try
     {
-        using HttpClient client = new() { Timeout = TimeSpan.FromSeconds(3) };
-        using HttpResponseMessage response = await client.GetAsync($"http://localhost:{port}/health/live");
+        using HttpClient client = new() { Timeout = TimeSpan.FromSeconds(8) };
+        using HttpResponseMessage response = await client.GetAsync($"http://localhost:{port}{path}");
         return response.IsSuccessStatusCode ? 0 : 1;
     }
     catch (Exception)
