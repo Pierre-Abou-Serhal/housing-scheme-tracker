@@ -138,6 +138,8 @@ jobs:
           file: ${{ matrix.dockerfile }}
           load: true
           push: false
+          # Always use the newest base images, so their security fixes reach every release.
+          pull: true
           build-args: |
             APP_VERSION=${{ env.VERSION }}
             GIT_SHA=${{ github.sha }}

@@ -3,7 +3,7 @@
 | Item | Detail |
 |---|---|
 | Document | Technical Specification Document |
-| Version | 1.6 |
+| Version | 1.7 |
 | Date | 28 November 2026 |
 | Status | **Final — approved** |
 | Based on | [Housing-Scheme-Tracker-BRD.md](Housing-Scheme-Tracker-BRD.md) v1.5, [Housing-Scheme-Tracker-FSD.md](Housing-Scheme-Tracker-FSD.md) v1.3 and [Housing-Scheme-Tracker-UI-Style-Guide.md](Housing-Scheme-Tracker-UI-Style-Guide.md) v1.1 |
@@ -19,6 +19,7 @@
 | 1.4 | 28 November 2026 | Frontend styling now follows the UI Style Guide v1.1 (§2.3, §3.1, §3.3). |
 | 1.5 | 28 November 2026 | Logs changed from compact JSON to readable text (`api-.log`). Successful health probes logged at Debug. Optional request/response payload logging with secrets masked (`Logging__LogPayloads`, `Logging__PayloadMaxBytes`) (§5.7, §6.1, §6.2, §8.4, T-15). |
 | 1.6 | 28 November 2026 | CI/CD implemented (§9): images also tagged `latest`; SSH user from the `PROD_SSH_USER` secret (port optional); GHCR sign-in with the run's `GITHUB_TOKEN` instead of a token stored on the VPS; readiness checked with `--healthcheck ready` inside the API container; image build argument renamed `APP_VERSION`; `.env` owned by the deploy user; set-up guide in `deploy/README.md` (§3.1, §5.7, §8.1, §9.2, §9.3, T-13). |
+| 1.7 | 28 November 2026 | The first release's Trivy scan found fixable HIGH/CRITICAL issues in the web image (nginx 1.27, Alpine 3.21). Web image moved to `nginx-unprivileged:1.31-alpine` (mainline; no patched 1.30 image was published) with `apk upgrade` in the runtime stage. Image builds always pull the newest base images (§8.2, §9.2). |
 
 ---
 
@@ -647,7 +648,7 @@ When a user changes their own password, a new stamp is written and **their curre
 ### 8.2 `web` image (`housing-scheme-tracker-frontend/Dockerfile`)
 
 - Build context: `housing-scheme-tracker-frontend/`.
-- Multi-stage build: `node:24-alpine` runs `npm ci` and `vite build`; `nginxinc/nginx-unprivileged:1.27-alpine` serves the files.
+- Multi-stage build: `node:24-alpine` runs `npm ci` and `vite build`; `nginxinc/nginx-unprivileged:1.31-alpine` (nginx mainline, which nginx recommends for production) serves the files. The runtime stage runs `apk upgrade` to apply Alpine security fixes released after the base image was built, then switches back to the unprivileged user 101.
 - Listens on port `8080`. No environment variables or runtime configuration.
 - `try_files $uri /index.html` so page addresses work when opened directly (SPA fallback).
 - Files with content hashes in their names (`/assets/*`) are cached for a year (`immutable`). `index.html` is sent with `no-cache`.
@@ -716,7 +717,7 @@ The FSD's values (30 minutes, 5 attempts, 15 minutes, 72 hours) are the defaults
 |---|---|
 | `backend` | Set up .NET 10 → `dotnet restore` → `dotnet build` (warnings are reported but do not fail the build, §3.2) → unit tests → integration tests (Testcontainers starts a real MongoDB 8 replica set) → `dotnet list package --vulnerable`. |
 | `frontend` | Set up Node 24 → `npm ci` → lint (ESLint) → type-check (`tsc --noEmit`) → Vitest unit tests → `vite build` → `npm audit --audit-level=high`. A check that the generated API types (`api.generated.ts`) are up to date is added once the API has endpoints to generate them from. |
-| `images` (after both pass, one run per image) | Build each image once with `APP_VERSION` and `GIT_SHA`, and load it locally → Trivy scan of that exact image (`aquasec/trivy`, fails on fixable HIGH or CRITICAL issues) → push to GHCR with tags `1.0.<run number>`, `sha-<short sha>` and `latest`, using the built-in `GITHUB_TOKEN` (`packages: write`). Builds use the GitHub Actions layer cache. |
+| `images` (after both pass, one run per image) | Build each image once with `APP_VERSION` and `GIT_SHA`, always pulling the newest base images (`pull: true`) so their security fixes reach every release, and load it locally → Trivy scan of that exact image (`aquasec/trivy`, fails on fixable HIGH or CRITICAL issues) → push to GHCR with tags `1.0.<run number>`, `sha-<short sha>` and `latest`, using the built-in `GITHUB_TOKEN` (`packages: write`). Builds use the GitHub Actions layer cache. |
 | `deploy` (after `images`) | Runs **without approval**, in the GitHub environment `production` (§9.3). |
 | `release` (after `deploy` succeeds) | Create Git tag `v1.0.<run number>` on the pushed commit and a **GitHub Release** of the same name. The release notes are the **message of the head commit** of the push (`github.event.head_commit.message`). If a push contains several commits, only the last commit's message is used. |
 

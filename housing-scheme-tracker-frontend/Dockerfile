@@ -9,12 +9,18 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 ARG APP_VERSION=0.0.0
 ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.title="housing-scheme-tracker-web" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.revision="${GIT_SHA}"
+
+# Apply Alpine security fixes released after the base image was built, so the Trivy scan in the
+# release workflow passes (TSD §5.7). The base image runs as the unprivileged user 101.
+USER root
+RUN apk upgrade --no-cache
+USER 101
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
