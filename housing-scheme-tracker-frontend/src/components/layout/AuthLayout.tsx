@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Box, Typography } from '@mui/material';
+import Logo from '../shared/Logo';
 import { brandGradient } from '../../theme';
 
 /**
@@ -19,9 +20,12 @@ export default function AuthLayout({ title, children }: { title: string; childre
       />
       <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', p: { xs: 2, md: 6 } }}>
         <Box component="main" sx={{ width: '100%', maxWidth: 420 }}>
-          <Typography variant="h3" component="p" color="text.primary" sx={{ mb: 4 }}>
-            Housing Scheme Tracker
-          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 4 }}>
+            <Logo height={32} title={null} />
+            <Typography variant="h3" component="p" color="text.primary">
+              Housing Scheme Tracker
+            </Typography>
+          </Box>
           <Typography variant="h1" sx={{ mb: 3 }}>
             {title}
           </Typography>

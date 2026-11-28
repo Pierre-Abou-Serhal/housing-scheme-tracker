@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptySchemeForm, normalisePostcode, parseMoney, schemeSchema, toSchemeInput, type SchemeFormValues } from './schemeSchema';
+import { emptySchemeForm, liveTenureLine, normalisePostcode, parseMoney, schemeSchema, toSchemeInput, type SchemeFormValues } from './schemeSchema';
 
 function valid(overrides: Partial<SchemeFormValues> = {}): SchemeFormValues {
   return {
@@ -75,5 +75,21 @@ describe('form helpers', () => {
     expect(input.town).toBe('Leeds');
     expect(input.tenures.socialRent).toEqual({ homes: 20, averageValue: '150000' });
     expect(input.tenures.marketSale).toEqual({ homes: 0, averageValue: '0' });
+  });
+});
+
+describe('liveTenureLine', () => {
+  it('reads formatted figures, counting empty fields as 0', () => {
+    expect(liveTenureLine('1,250', '£150,000.50')).toEqual({ homes: 1250, averageValue: 150000.5 });
+    expect(liveTenureLine('', '')).toEqual({ homes: 0, averageValue: 0 });
+    expect(liveTenureLine('20', '')).toEqual({ homes: 20, averageValue: 0 });
+  });
+
+  it('leaves out figures outside the FSD limits, so the live totals never show them', () => {
+    expect(liveTenureLine('555,555,555', '2,000,000')).toBeNull();
+    expect(liveTenureLine('1.5', '100')).toBeNull();
+    expect(liveTenureLine('10', '10,000,001')).toBeNull();
+    expect(liveTenureLine('10', '100.123')).toBeNull();
+    expect(liveTenureLine('10', 'abc')).toBeNull();
   });
 });

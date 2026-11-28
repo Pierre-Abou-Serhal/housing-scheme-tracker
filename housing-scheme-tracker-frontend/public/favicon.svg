@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -36 120 120">
+  <title>HST</title>
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="48" x2="120" y2="0">
+      <stop offset="0" stop-color="#08EC40"/>
+      <stop offset="0.45" stop-color="#189C93"/>
+      <stop offset="0.8" stop-color="#1E42DA"/>
+      <stop offset="1" stop-color="#579CFE"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#g)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 8V40M8 24H32M32 8V40"/>
+    <path d="M68 13C64 8 46 7 46 16.5C46 26 68 22 68 31.5C68 41 49 41 45 35"/>
+    <path d="M82 8H112M97 8V40"/>
+  </g>
+</svg>
