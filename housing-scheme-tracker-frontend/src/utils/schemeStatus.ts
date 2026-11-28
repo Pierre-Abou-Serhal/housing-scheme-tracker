@@ -29,3 +29,24 @@ export function statusesFromQuery(values: string[]): SchemeStatus[] {
 export function isDefaultFilter(statuses: SchemeStatus[]): boolean {
   return statuses.length === activeStatuses.length && activeStatuses.every((status) => statuses.includes(status));
 }
+
+const stages: SchemeStatus[] = ['APPRAISAL', 'PLANNING', 'ON_SITE', 'COMPLETE'];
+
+/** The wording of each status move in the Change status dialog (FSD D-01). */
+export function moveLabel(from: SchemeStatus, to: SchemeStatus, onHoldFrom: SchemeStatus | null): string {
+  if (from === 'ON_HOLD' && to === onHoldFrom) {
+    return `Resume (back to ${statusLabels[to]})`;
+  }
+  switch (to) {
+    case 'ON_HOLD':
+      return 'Put on hold';
+    case 'DROPPED':
+      return 'Drop scheme';
+    case 'COMPLETE':
+      return 'Mark as Complete';
+    default:
+      return stages.indexOf(to) > stages.indexOf(from)
+        ? `Move forward to ${statusLabels[to]}`
+        : `Move back to ${statusLabels[to]}`;
+  }
+}

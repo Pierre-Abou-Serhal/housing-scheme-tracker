@@ -114,3 +114,24 @@ export async function createScheme(input: SchemeDetailsInput): Promise<Scheme> {
   const { data } = await apiFetch<Scheme>('/api/v1/schemes', { method: 'POST', body: JSON.stringify(input) });
   return data;
 }
+
+export async function updateScheme(id: string, input: SchemeDetailsInput, version: number): Promise<Scheme> {
+  const { data } = await apiFetch<Scheme>(`/api/v1/schemes/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ ...input, version }),
+  });
+  return data;
+}
+
+/** Changes the status (FSD §10.5). To resume a scheme on hold, send the status it came from. */
+export async function changeStatus(id: string, toStatus: SchemeStatus, comment: string, version: number): Promise<Scheme> {
+  const { data } = await apiFetch<Scheme>(`/api/v1/schemes/${encodeURIComponent(id)}/status`, {
+    method: 'POST',
+    body: JSON.stringify({ toStatus, comment: comment.trim() || null, version }),
+  });
+  return data;
+}
+
+export async function deleteScheme(id: string, version: number): Promise<void> {
+  await apiFetch<void>(`/api/v1/schemes/${encodeURIComponent(id)}?version=${version}`, { method: 'DELETE' });
+}

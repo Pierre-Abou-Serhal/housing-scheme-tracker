@@ -43,9 +43,20 @@ public static class TestUsers
     /// <summary>A signed-in browser: its cookies, and the CSRF token to send on changes.</summary>
     public sealed record SignedIn(HttpClient Client, SessionBody Session)
     {
-        public Task<HttpResponseMessage> PostAsync(String path, Object? body = null)
+        public Task<HttpResponseMessage> PostAsync(String path, Object? body = null) => SendAsync(HttpMethod.Post, path, body ?? new { });
+
+        public Task<HttpResponseMessage> PutAsync(String path, Object body) => SendAsync(HttpMethod.Put, path, body);
+
+        public Task<HttpResponseMessage> DeleteAsync(String path) => SendAsync(HttpMethod.Delete, path, null);
+
+        private Task<HttpResponseMessage> SendAsync(HttpMethod method, String path, Object? body)
         {
-            HttpRequestMessage request = new(HttpMethod.Post, path) { Content = JsonContent.Create(body ?? new { }) };
+            HttpRequestMessage request = new(method, path);
+            if (body is not null)
+            {
+                request.Content = JsonContent.Create(body);
+            }
+
             request.Headers.Add("X-CSRF-Token", Session.CsrfToken);
             return Client.SendAsync(request);
         }

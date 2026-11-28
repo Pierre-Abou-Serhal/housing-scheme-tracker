@@ -25,6 +25,70 @@ public sealed class SchemeStore(Dal dal)
     public Task InsertAsync(IClientSessionHandle session, SchemeDocument scheme, CancellationToken cancellationToken = default) =>
         Collection.InsertOneAsync(session, scheme, cancellationToken: cancellationToken);
 
+    /// <summary>
+    /// Replaces name, address, tenure mix, stored figures and search text, only if the scheme still has
+    /// <paramref name="expectedVersion"/>; the version goes up by one (FSD §4.5, TSD §4.5).
+    /// Returns <c>false</c> if nothing matched: the scheme changed meanwhile, or does not exist.
+    /// </summary>
+    public async Task<Boolean> UpdateDetailsAsync(
+        IClientSessionHandle session, SchemeDocument changed, Int32 expectedVersion, CancellationToken cancellationToken = default)
+    {
+        UpdateResult result = await Collection.UpdateOneAsync(
+            session,
+            VersionFilter(changed.OrganisationId, changed.Id, expectedVersion),
+            Builders<SchemeDocument>.Update
+                .Set(s => s.Name, changed.Name)
+                .Set(s => s.AddressLine1, changed.AddressLine1)
+                .Set(s => s.AddressLine2, changed.AddressLine2)
+                .Set(s => s.Town, changed.Town)
+                .Set(s => s.Postcode, changed.Postcode)
+                .Set(s => s.Tenures, changed.Tenures)
+                .Set(s => s.Metrics, changed.Metrics)
+                .Set(s => s.SearchText, changed.SearchText)
+                .Set(s => s.UpdatedAt, changed.UpdatedAt)
+                .Set(s => s.UpdatedBy, changed.UpdatedBy)
+                .Inc(s => s.Version, 1),
+            cancellationToken: cancellationToken);
+
+        return result.MatchedCount == 1;
+    }
+
+    /// <summary>Sets the status, only if the scheme still has <paramref name="expectedVersion"/> (FSD §4.3, §4.5).</summary>
+    public async Task<Boolean> UpdateStatusAsync(
+        IClientSessionHandle session,
+        Guid organisationId,
+        Guid id,
+        Int32 expectedVersion,
+        SchemeStatus status,
+        SchemeStatus? onHoldFromStatus,
+        DateTime updatedAt,
+        PersonRefDocument updatedBy,
+        CancellationToken cancellationToken = default)
+    {
+        UpdateResult result = await Collection.UpdateOneAsync(
+            session,
+            VersionFilter(organisationId, id, expectedVersion),
+            Builders<SchemeDocument>.Update
+                .Set(s => s.Status, status)
+                .Set(s => s.OnHoldFromStatus, onHoldFromStatus)
+                .Set(s => s.UpdatedAt, updatedAt)
+                .Set(s => s.UpdatedBy, updatedBy)
+                .Inc(s => s.Version, 1),
+            cancellationToken: cancellationToken);
+
+        return result.MatchedCount == 1;
+    }
+
+    /// <summary>Deletes the scheme, only if it still has <paramref name="expectedVersion"/> (FSD §4.4).</summary>
+    public async Task<Boolean> DeleteAsync(
+        IClientSessionHandle session, Guid organisationId, Guid id, Int32 expectedVersion, CancellationToken cancellationToken = default)
+    {
+        DeleteResult result = await Collection.DeleteOneAsync(
+            session, VersionFilter(organisationId, id, expectedVersion), cancellationToken: cancellationToken);
+
+        return result.DeletedCount == 1;
+    }
+
     public async Task<SchemeDocument?> GetAsync(Guid organisationId, Guid id, CancellationToken cancellationToken = default) =>
         await Collection.Find(s => s.OrganisationId == organisationId && s.Id == id).FirstOrDefaultAsync(cancellationToken);
 
@@ -89,6 +153,11 @@ public sealed class SchemeStore(Dal dal)
                     tenure => (row[$"{tenure.ApiKey()}Homes"].ToInt32(), row[$"{tenure.ApiKey()}Gdv"].ToDecimal()))))
             .ToList();
     }
+
+    private static FilterDefinition<SchemeDocument> VersionFilter(Guid organisationId, Guid id, Int32 expectedVersion) =>
+        Builders<SchemeDocument>.Filter.Eq(s => s.OrganisationId, organisationId)
+        & Builders<SchemeDocument>.Filter.Eq(s => s.Id, id)
+        & Builders<SchemeDocument>.Filter.Eq(s => s.Version, expectedVersion);
 
     private static FilterDefinition<SchemeDocument> Filter(Guid organisationId, IReadOnlyCollection<SchemeStatus> statuses) =>
         Builders<SchemeDocument>.Filter.Eq(s => s.OrganisationId, organisationId)

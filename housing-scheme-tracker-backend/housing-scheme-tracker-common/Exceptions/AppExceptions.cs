@@ -50,3 +50,14 @@ public static class FieldValidation
     public static ValidationFailedException Field(String field, String rule, String message) =>
         new([new FieldError(field, rule, message)]);
 }
+
+public sealed class InvalidTransitionException(Enums.SchemeStatus from, Enums.SchemeStatus to)
+    : AppException(ErrorCodes.InvalidTransition,
+        $"A scheme cannot move from {Enums.SchemeStatusExtensions.Label(from)} to {Enums.SchemeStatusExtensions.Label(to)}.");
+
+public sealed class NoHomesException()
+    : AppException(ErrorCodes.NoHomes, "Add at least one home before marking the scheme complete.");
+
+public sealed class VersionConflictException()
+    : AppException(ErrorCodes.VersionConflict,
+        "Someone else has changed this scheme since you opened it. Reload to see the latest version. Your changes have not been saved.");

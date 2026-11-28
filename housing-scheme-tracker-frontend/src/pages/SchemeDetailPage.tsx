@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router';
 import {
   Alert,
   Box,
   Breadcrumbs,
+  Button,
   Card,
   CardContent,
   Link,
@@ -17,7 +19,13 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
+import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
+import EditOutlined from '@mui/icons-material/EditOutlined';
+import SwapHorizOutlined from '@mui/icons-material/SwapHorizOutlined';
+import ChangeStatusDialog from '../components/schemes/ChangeStatusDialog';
+import DeleteSchemeDialog from '../components/schemes/DeleteSchemeDialog';
 import StatusBadge from '../components/shared/StatusBadge';
+import { hasRole, useSession } from '../hooks/useSession';
 import { useScheme } from '../hooks/useSchemes';
 import { ApiError } from '../services/apiClient';
 import type { Scheme } from '../services/schemeService';
@@ -30,12 +38,16 @@ import { tenureLabels, tenures } from '../utils/schemeMetrics';
 const numeric = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
 
 /**
- * Scheme detail (FSD S-05), Overview: tenure mix and key figures. Edit, status changes, delete and the
- * History tab arrive with later features.
+ * Scheme detail (FSD S-05): actions by role (Edit, Change status, Delete), the tenure mix and key
+ * figures. The History tab arrives with a later feature.
  */
 export default function SchemeDetailPage() {
   const { id = '' } = useParams();
   const scheme = useScheme(id);
+  const { data: session } = useSession();
+  const canEdit = hasRole(session, 'ADMIN', 'EDITOR');
+  const canDelete = hasRole(session, 'ADMIN');
+  const [dialog, setDialog] = useState<'status' | 'delete' | null>(null);
 
   const breadcrumbs = (
     <Breadcrumbs aria-label="Breadcrumb">
@@ -82,6 +94,24 @@ export default function SchemeDetailPage() {
         <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
           <Typography variant="h1">{data.name}</Typography>
           <StatusBadge status={data.status} onHoldFrom={data.onHoldFromStatus} />
+          <Box sx={{ flexGrow: 1 }} />
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {canEdit && (
+              <Button variant="outlined" color="secondary" startIcon={<EditOutlined />} component={RouterLink} to={`/schemes/${data.id}/edit`}>
+                Edit
+              </Button>
+            )}
+            {canEdit && data.allowedTransitions.length > 0 && (
+              <Button variant="contained" startIcon={<SwapHorizOutlined />} onClick={() => setDialog('status')}>
+                Change status
+              </Button>
+            )}
+            {canDelete && (
+              <Button variant="outlined" color="error" startIcon={<DeleteOutlined />} onClick={() => setDialog('delete')}>
+                Delete
+              </Button>
+            )}
+          </Stack>
         </Stack>
         <Typography variant="body1">{address}</Typography>
         <Typography variant="body2" color="text.secondary">
@@ -105,6 +135,9 @@ export default function SchemeDetailPage() {
           <KeyFigure label="Blended average value per home" value={formatMoney(data.metrics.blendedAverageValue)} />
         </Box>
       </Stack>
+
+      {canEdit && <ChangeStatusDialog scheme={data} open={dialog === 'status'} onClose={() => setDialog(null)} />}
+      {canDelete && <DeleteSchemeDialog scheme={data} open={dialog === 'delete'} onClose={() => setDialog(null)} />}
     </Stack>
   );
 }

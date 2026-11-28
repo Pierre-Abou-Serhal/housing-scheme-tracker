@@ -122,3 +122,16 @@ public sealed record SchemeListResponse(
     Int64 TotalItems,
     Int32 TotalPages,
     PipelineSummaryResponse Summary);
+
+/// <summary>Body of <c>PUT /schemes/{id}</c>: the create body plus the version that was loaded (FSD §10.5).</summary>
+public sealed record UpdateSchemeRequest(
+    String? Name,
+    String? AddressLine1,
+    String? AddressLine2,
+    String? Town,
+    String? Postcode,
+    TenuresRequest? Tenures,
+    Int32? Version);
+
+/// <summary>Body of <c>POST /schemes/{id}/status</c> (FSD §10.5). To resume, send the status it was on hold from.</summary>
+public sealed record ChangeStatusRequest(String? ToStatus, String? Comment, Int32? Version);

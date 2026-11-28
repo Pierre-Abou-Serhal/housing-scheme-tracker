@@ -56,6 +56,41 @@ public sealed class SchemesController(SchemeService schemeService) : BaseApiCont
         return CreatedAtAction(nameof(Get), new { id = created.Id }, created);
     }
 
+    /// <summary>Replaces a scheme's name, address and tenure mix. Send the version you loaded.</summary>
+    [HttpPut("{id:guid}")]
+    [Authorize(Policy = Policies.RequireEditor)]
+    [ProducesResponseType<SchemeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status409Conflict)]
+    public Task<SchemeResponse> Update(Guid id, UpdateSchemeRequest request, CancellationToken cancellationToken) =>
+        schemeService.UpdateAsync(id, request, cancellationToken);
+
+    /// <summary>Changes a scheme's status. Only the moves listed in <c>allowedTransitions</c> are accepted.</summary>
+    [HttpPost("{id:guid}/status")]
+    [Authorize(Policy = Policies.RequireEditor)]
+    [ProducesResponseType<SchemeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public Task<SchemeResponse> ChangeStatus(Guid id, ChangeStatusRequest request, CancellationToken cancellationToken) =>
+        schemeService.ChangeStatusAsync(id, request, cancellationToken);
+
+    /// <summary>Deletes a scheme permanently. Admins only. Its history stays available to Admins.</summary>
+    /// <param name="id">The scheme.</param>
+    /// <param name="version">The version you loaded.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    [HttpDelete("{id:guid}")]
+    [Authorize(Policy = Policies.RequireAdmin)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status409Conflict)]
+    public async Task<NoContentResult> Delete(Guid id, [FromQuery] Int32? version, CancellationToken cancellationToken)
+    {
+        await schemeService.DeleteAsync(id, version, cancellationToken);
+        return NoContent();
+    }
+
     /// <summary>One scheme. A scheme of another organisation is reported as not found.</summary>
     [HttpGet("{id:guid}")]
     [Authorize(Policy = Policies.RequireSignedIn)]

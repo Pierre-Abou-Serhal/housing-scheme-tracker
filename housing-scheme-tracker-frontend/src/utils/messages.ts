@@ -8,6 +8,9 @@ export const messages = {
   M06_passwordsDoNotMatch: 'The passwords do not match.',
   M07_passwordChanged: 'Your password has been changed.',
   M08_schemeCreated: 'Scheme created.',
+  M09_changesSaved: 'Changes saved.',
+  M12_versionConflict:
+    'Someone else has changed this scheme since you opened it. Reload to see the latest version. Your changes have not been saved.',
   M18_noPermission: 'You do not have permission to do this.',
   M19_unexpected: 'Something went wrong. Please try again. If the problem continues, contact support and quote reference',
   tooManyRequests: 'Too many attempts. Wait a minute and try again.',
@@ -27,4 +30,14 @@ export function signInMessage(code: string): string {
     default:
       return messages.M19_unexpected;
   }
+}
+
+/** M-10: status changed (FSD §8). */
+export function statusChangedMessage(statusLabel: string): string {
+  return `Status changed to ${statusLabel}.`;
+}
+
+/** M-11: scheme deleted (FSD §8). */
+export function schemeDeletedMessage(name: string): string {
+  return `${name} has been deleted.`;
 }

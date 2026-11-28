@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { SchemeDetailsInput } from '../../services/schemeService';
+import type { Scheme, SchemeDetailsInput } from '../../services/schemeService';
 import { tenureLabels, tenures, type Tenure } from '../../utils/schemeMetrics';
 
 // The scheme form's rules, mirroring FSD §4.1 with the same messages. The API checks them again.
@@ -123,6 +123,27 @@ export function toSchemeInput(values: SchemeFormValues): SchemeDetailsInput {
     addressLine2: values.addressLine2.trim() || null,
     town: values.town.trim() || null,
     postcode: normalisePostcode(values.postcode) ?? values.postcode.trim(),
+    tenures: lines,
+  };
+}
+
+/** Form values for editing an existing scheme. Average values are blank where a tenure has no homes. */
+export function toFormValues(scheme: Scheme): SchemeFormValues {
+  const lines = {} as SchemeFormValues['tenures'];
+  for (const tenure of tenures as Tenure[]) {
+    const line = scheme.tenures[tenure];
+    lines[tenure] = {
+      homes: String(line.homes),
+      averageValue: line.homes > 0 ? String(Number(line.averageValue)) : '',
+    };
+  }
+
+  return {
+    name: scheme.name,
+    addressLine1: scheme.addressLine1,
+    addressLine2: scheme.addressLine2 ?? '',
+    town: scheme.town ?? '',
+    postcode: scheme.postcode,
     tenures: lines,
   };
 }

@@ -1,5 +1,14 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createScheme, getScheme, listSchemes, type Scheme, type SchemeDetailsInput } from '../services/schemeService';
+import {
+  changeStatus,
+  createScheme,
+  deleteScheme,
+  getScheme,
+  listSchemes,
+  updateScheme,
+  type Scheme,
+  type SchemeDetailsInput,
+} from '../services/schemeService';
 import type { SchemeStatus } from '../utils/schemeStatus';
 
 export const schemeKeys = {
@@ -29,6 +38,41 @@ export function useCreateScheme() {
     onSuccess: (scheme: Scheme) => {
       queryClient.setQueryData(schemeKeys.detail(scheme.id), scheme);
       return queryClient.invalidateQueries({ queryKey: schemeKeys.all });
+    },
+  });
+}
+
+/** Saves edits to a scheme; the cached scheme and the pipeline are refreshed. */
+export function useUpdateScheme(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ input, version }: { input: SchemeDetailsInput; version: number }) => updateScheme(id, input, version),
+    onSuccess: (scheme: Scheme) => {
+      queryClient.setQueryData(schemeKeys.detail(scheme.id), scheme);
+      return queryClient.invalidateQueries({ queryKey: [...schemeKeys.all, 'list'] });
+    },
+  });
+}
+
+export function useChangeStatus(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ toStatus, comment, version }: { toStatus: SchemeStatus; comment: string; version: number }) =>
+      changeStatus(id, toStatus, comment, version),
+    onSuccess: (scheme: Scheme) => {
+      queryClient.setQueryData(schemeKeys.detail(scheme.id), scheme);
+      return queryClient.invalidateQueries({ queryKey: [...schemeKeys.all, 'list'] });
+    },
+  });
+}
+
+export function useDeleteScheme(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (version: number) => deleteScheme(id, version),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: schemeKeys.detail(id) });
+      return queryClient.invalidateQueries({ queryKey: [...schemeKeys.all, 'list'] });
     },
   });
 }

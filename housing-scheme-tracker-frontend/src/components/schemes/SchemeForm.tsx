@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useForm, useWatch, type FieldPath } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -19,6 +19,8 @@ import {
   Typography,
 } from '@mui/material';
 import { ApiError } from '../../services/apiClient';
+import ConflictAlert from '../shared/ConflictAlert';
+import UnsavedChangesGuard from '../shared/UnsavedChangesGuard';
 import type { SchemeDetailsInput } from '../../services/schemeService';
 import { surface } from '../../theme';
 import { formatMoney } from '../../utils/formatMoney';
@@ -32,6 +34,8 @@ interface SchemeFormProps {
   submitLabel: string;
   onSubmit: (input: SchemeDetailsInput) => Promise<void>;
   onCancel: () => void;
+  /** Discards the unsaved changes and loads the latest version, after a conflicting edit (FSD §4.5). */
+  onReload?: () => void;
 }
 
 /** Field ids, so the error summary can link to each field. */
@@ -43,7 +47,7 @@ function fieldId(path: string): string {
  * New / Edit scheme form (FSD S-06): name, site address and tenure mix, with live totals. The status
  * is not on this form. Errors are shown next to each field and summarised at the top (FSD §5.6).
  */
-export default function SchemeForm({ defaultValues, submitLabel, onSubmit, onCancel }: SchemeFormProps) {
+export default function SchemeForm({ defaultValues, submitLabel, onSubmit, onCancel, onReload }: SchemeFormProps) {
   const { control, handleSubmit, setError, setValue, formState } = useForm<SchemeFormValues>({
     resolver: zodResolver(schemeSchema),
     defaultValues,
@@ -51,6 +55,16 @@ export default function SchemeForm({ defaultValues, submitLabel, onSubmit, onCan
   });
   const [serverError, setServerError] = useState<string | null>(null);
   const [showSummary, setShowSummary] = useState(false);
+  /** Set (to the trace reference, which may be null) when someone else saved first (FSD §4.5). */
+  const [conflict, setConflict] = useState<string | null | undefined>(undefined);
+
+  // Messages sit at the top of the form, but saving happens at the bottom: bring them into view.
+  const messagesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (conflict !== undefined || serverError || showSummary) {
+      messagesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [conflict, serverError, showSummary]);
 
   const watchedTenures = useWatch({ control, name: 'tenures' });
 
@@ -76,25 +90,20 @@ export default function SchemeForm({ defaultValues, submitLabel, onSubmit, onCan
     return calculateTotals(lines);
   }, [watchedTenures]);
 
-  // The browser asks before leaving with unsaved changes (BRD FR-2.6).
-  const unsaved = formState.isDirty && !formState.isSubmitSuccessful;
-  useEffect(() => {
-    if (!unsaved) {
-      return undefined;
-    }
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [unsaved]);
+  // Ask before leaving with unsaved changes (BRD FR-2.6); not while saving, which navigates away itself.
+  const unsaved = formState.isDirty && !formState.isSubmitting && !formState.isSubmitSuccessful;
 
   const submit = handleSubmit(
     async (values) => {
       setServerError(null);
       setShowSummary(false);
+      setConflict(undefined);
       try {
         await onSubmit(toSchemeInput(values));
       } catch (caught) {
-        if (caught instanceof ApiError && caught.fields.length > 0) {
+        if (caught instanceof ApiError && caught.code === 'VERSION_CONFLICT') {
+          setConflict(caught.traceId);
+        } else if (caught instanceof ApiError && caught.fields.length > 0) {
           for (const field of caught.fields) {
             setError(field.field as FieldPath<SchemeFormValues>, { type: 'server', message: field.message });
           }
@@ -114,7 +123,9 @@ export default function SchemeForm({ defaultValues, submitLabel, onSubmit, onCan
 
   return (
     <Box component="form" noValidate onSubmit={submit} sx={{ maxWidth: 720 }}>
-      <Stack spacing={4}>
+      <UnsavedChangesGuard when={unsaved && conflict === undefined} />
+      <Stack spacing={4} ref={messagesRef} sx={{ scrollMarginTop: 96 }}>
+        {conflict !== undefined && onReload && <ConflictAlert traceId={conflict} onReload={onReload} />}
         {showSummary && summary.length > 0 && (
           <Alert severity="error" role="alert">
             <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>

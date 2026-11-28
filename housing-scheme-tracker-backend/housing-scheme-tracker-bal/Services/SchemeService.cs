@@ -23,6 +23,7 @@ public sealed class SchemeService(
 {
     public const Int32 DefaultPageSize = 50;
     public const Int32 MaxPageSize = 100;
+    public const Int32 CommentMaxLength = 500;
 
     /// <summary>
     /// Creates a scheme at Appraisal, version 1, in one transaction with its <c>SCHEME_CREATED</c> audit
@@ -99,11 +100,205 @@ public sealed class SchemeService(
         return SchemeMapper.ToResponse(scheme, AllowedTransitions(scheme));
     }
 
+    /// <summary>
+    /// Replaces name, address and tenure mix (FSD §5.6, BRD FR-2.3), whatever the status, in one transaction
+    /// with a <c>SCHEME_UPDATED</c> event listing only the changed fields. A save that changes nothing records
+    /// nothing and keeps the version. The version sent must be the one stored (FSD §4.5).
+    /// </summary>
+    public async Task<SchemeResponse> UpdateAsync(Guid id, UpdateSchemeRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        EnsureCanEdit();
+        Int32 version = request.Version ?? throw new BadRequestException("version is required.");
+
+        ValidSchemeDetails details = SchemeValidator.Validate(new SchemeInput(
+            request.Name,
+            request.AddressLine1,
+            request.AddressLine2,
+            request.Town,
+            request.Postcode,
+            SchemeMapper.ToInput(request.Tenures)));
+
+        Guid organisationId = currentUser.OrganisationId;
+        SchemeDocument current = await schemes.GetAsync(organisationId, id, cancellationToken) ?? throw SchemeNotFound();
+        if (current.Version != version)
+        {
+            throw new VersionConflictException();
+        }
+
+        if (await schemes.NameExistsAsync(organisationId, details.Name, exceptId: id, cancellationToken))
+        {
+            throw DuplicateName(details.Name);
+        }
+
+        SchemeMetrics metrics = SchemeMetricsCalculator.Calculate(details.Tenures);
+        SchemeDocument changed = new()
+        {
+            Id = current.Id,
+            OrganisationId = organisationId,
+            Name = details.Name,
+            AddressLine1 = details.AddressLine1,
+            AddressLine2 = details.AddressLine2,
+            Town = details.Town,
+            Postcode = details.Postcode,
+            Status = current.Status,
+            OnHoldFromStatus = current.OnHoldFromStatus,
+            Tenures = SchemeMapper.ToDocument(details.Tenures),
+            Metrics = SchemeMapper.ToDocument(metrics),
+            SearchText = SchemeMapper.SearchText(details.Name, details.AddressLine1, details.AddressLine2, details.Town, details.Postcode),
+            Version = current.Version + 1,
+            CreatedAt = current.CreatedAt,
+            CreatedBy = current.CreatedBy,
+            UpdatedAt = time.GetUtcNow().UtcDateTime,
+            UpdatedBy = new PersonRefDocument { Id = currentUser.UserId, Name = currentUser.Name },
+        };
+
+        List<(String Field, String? OldValue, String? NewValue)> changes = DetailChanges(current, changed);
+        if (changes.Count == 0)
+        {
+            return SchemeMapper.ToResponse(current, AllowedTransitions(current));
+        }
+
+        AuditEventDocument updated = audit.Event(
+            organisationId, currentUser.UserId, currentUser.Name, AuditEntityType.Scheme, id, changed.Name,
+            AuditAction.SchemeUpdated, changes);
+
+        try
+        {
+            await dal.RunInTransactionAsync(async (session, token) =>
+            {
+                if (!await schemes.UpdateDetailsAsync(session, changed, version, token))
+                {
+                    throw new StaleVersionException();
+                }
+
+                await auditEvents.InsertAsync(session, updated, token);
+                return true;
+            }, cancellationToken);
+        }
+        catch (StaleVersionException)
+        {
+            throw await ConflictOrNotFoundAsync(id, cancellationToken);
+        }
+        catch (Exception exception) when (Dal.IsDuplicateKey(exception, SchemeStore.NameIndex))
+        {
+            throw DuplicateName(details.Name);
+        }
+
+        return SchemeMapper.ToResponse(changed, AllowedTransitions(changed));
+    }
+
+    /// <summary>
+    /// Changes the status (FSD §4.3, §6.3) in one transaction with a <c>STATUS_CHANGED</c> event holding the
+    /// optional comment. Only the moves in the status table are allowed.
+    /// </summary>
+    public async Task<SchemeResponse> ChangeStatusAsync(Guid id, ChangeStatusRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        EnsureCanEdit();
+        Int32 version = request.Version ?? throw new BadRequestException("version is required.");
+        if (!SchemeStatusExtensions.TryParseCode(request.ToStatus, out SchemeStatus to))
+        {
+            throw new BadRequestException($"'{request.ToStatus}' is not a scheme status.");
+        }
+
+        String? comment = String.IsNullOrWhiteSpace(request.Comment) ? null : request.Comment.Trim();
+        if (comment is { Length: > CommentMaxLength })
+        {
+            throw FieldValidation.Field("comment", FieldRules.MaxLength, $"Comment must be {CommentMaxLength} characters or fewer.");
+        }
+
+        Guid organisationId = currentUser.OrganisationId;
+        SchemeDocument current = await schemes.GetAsync(organisationId, id, cancellationToken) ?? throw SchemeNotFound();
+        if (current.Version != version)
+        {
+            throw new VersionConflictException();
+        }
+
+        SchemeStatus? onHoldFrom = SchemeStatusMachine.EnsureCanMove(
+            current.Status, current.OnHoldFromStatus, to, current.Metrics.TotalHomes);
+
+        DateTime now = time.GetUtcNow().UtcDateTime;
+        PersonRefDocument actor = new() { Id = currentUser.UserId, Name = currentUser.Name };
+
+        AuditEventDocument statusChanged = audit.Event(
+            organisationId, currentUser.UserId, currentUser.Name, AuditEntityType.Scheme, id, current.Name,
+            AuditAction.StatusChanged, [("status", current.Status.Code(), to.Code())], comment);
+
+        try
+        {
+            await dal.RunInTransactionAsync(async (session, token) =>
+            {
+                if (!await schemes.UpdateStatusAsync(session, organisationId, id, version, to, onHoldFrom, now, actor, token))
+                {
+                    throw new StaleVersionException();
+                }
+
+                await auditEvents.InsertAsync(session, statusChanged, token);
+                return true;
+            }, cancellationToken);
+        }
+        catch (StaleVersionException)
+        {
+            throw await ConflictOrNotFoundAsync(id, cancellationToken);
+        }
+
+        current.Status = to;
+        current.OnHoldFromStatus = onHoldFrom;
+        current.Version = version + 1;
+        current.UpdatedAt = now;
+        current.UpdatedBy = actor;
+        return SchemeMapper.ToResponse(current, AllowedTransitions(current));
+    }
+
+    /// <summary>
+    /// Deletes a scheme permanently (FSD §4.4). Admins only. A <c>SCHEME_DELETED</c> event keeps every final
+    /// value, and earlier events are kept, so its history stays available to Admins. The name can then be reused.
+    /// </summary>
+    public async Task DeleteAsync(Guid id, Int32? version, CancellationToken cancellationToken = default)
+    {
+        if (currentUser.Role != Role.Admin)
+        {
+            throw new ForbiddenException();
+        }
+
+        Int32 expectedVersion = version ?? throw new BadRequestException("version is required.");
+        Guid organisationId = currentUser.OrganisationId;
+        SchemeDocument current = await schemes.GetAsync(organisationId, id, cancellationToken) ?? throw SchemeNotFound();
+        if (current.Version != expectedVersion)
+        {
+            throw new VersionConflictException();
+        }
+
+        AuditEventDocument deleted = audit.Event(
+            organisationId, currentUser.UserId, currentUser.Name, AuditEntityType.Scheme, id, current.Name,
+            AuditAction.SchemeDeleted,
+            CreatedChanges(current).Select(change => (change.Field, change.NewValue, (String?)null)));
+
+        try
+        {
+            await dal.RunInTransactionAsync(async (session, token) =>
+            {
+                if (!await schemes.DeleteAsync(session, organisationId, id, expectedVersion, token))
+                {
+                    throw new StaleVersionException();
+                }
+
+                await auditEvents.InsertAsync(session, deleted, token);
+                return true;
+            }, cancellationToken);
+        }
+        catch (StaleVersionException)
+        {
+            throw await ConflictOrNotFoundAsync(id, cancellationToken);
+        }
+    }
+
     /// <summary>One scheme of the user's organisation. Another organisation's scheme is "not found" (FSD §4.8).</summary>
     public async Task<SchemeResponse> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {
         SchemeDocument scheme = await schemes.GetAsync(currentUser.OrganisationId, id, cancellationToken)
-                                ?? throw new NotFoundException("This scheme could not be found.");
+                                ?? throw SchemeNotFound();
 
         return SchemeMapper.ToResponse(scheme, AllowedTransitions(scheme));
     }
@@ -182,7 +377,8 @@ public sealed class SchemeService(
             statusRows);
     }
 
-    /// <summary>Every field's starting value, for the <c>SCHEME_CREATED</c> event (FSD §3.7).</summary>
+    /// <summary>Every field's current value: the starting values for <c>SCHEME_CREATED</c>, and (as old values) the
+    /// final values for <c>SCHEME_DELETED</c> (FSD §3.7).</summary>
     internal static List<(String Field, String? OldValue, String? NewValue)> CreatedChanges(SchemeDocument scheme)
     {
         List<(String, String?, String?)> changes =
@@ -192,7 +388,7 @@ public sealed class SchemeService(
             ("addressLine2", null, scheme.AddressLine2),
             ("town", null, scheme.Town),
             ("postcode", null, scheme.Postcode),
-            ("status", null, "APPRAISAL"),
+            ("status", null, scheme.Status.Code()),
         ];
 
         TenureMix mix = SchemeMapper.ToMix(scheme.Tenures);
@@ -205,8 +401,38 @@ public sealed class SchemeService(
         return changes;
     }
 
-    /// <summary>Status changes arrive with the next feature; until then none are offered.</summary>
-    private static IReadOnlyList<SchemeStatus> AllowedTransitions(SchemeDocument scheme) => [];
+    /// <summary>
+    /// Only the fields whose value changed, for the <c>SCHEME_UPDATED</c> event (FSD §3.7), for example
+    /// <c>tenures.marketSale.homes</c> from 50 to 55.
+    /// </summary>
+    internal static List<(String Field, String? OldValue, String? NewValue)> DetailChanges(SchemeDocument before, SchemeDocument after)
+    {
+        Dictionary<String, String?> was = CreatedChanges(before).ToDictionary(change => change.Field, change => change.NewValue);
+
+        return CreatedChanges(after)
+            .Where(change => change.Field != "status" && !String.Equals(was[change.Field], change.NewValue, StringComparison.Ordinal))
+            .Select(change => (change.Field, was[change.Field], change.NewValue))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The statuses the current user may move the scheme to (FSD §4.3): none for Viewers or final statuses.
+    /// </summary>
+    private IReadOnlyList<SchemeStatus> AllowedTransitions(SchemeDocument scheme) =>
+        currentUser.Role is Role.Admin or Role.Editor
+            ? SchemeStatusMachine.AllowedTransitions(scheme.Status, scheme.OnHoldFromStatus)
+            : [];
+
+    /// <summary>After a version-checked write matched nothing: the scheme changed meanwhile, or is gone.</summary>
+    private async Task<AppException> ConflictOrNotFoundAsync(Guid id, CancellationToken cancellationToken) =>
+        await schemes.GetAsync(currentUser.OrganisationId, id, cancellationToken) is null
+            ? SchemeNotFound()
+            : new VersionConflictException();
+
+    private static NotFoundException SchemeNotFound() => new("This scheme could not be found.");
+
+    /// <summary>Signals, inside a transaction, that the version-checked write matched nothing.</summary>
+    private sealed class StaleVersionException : Exception;
 
     /// <summary>Admins and Editors may change schemes (FSD §9). Checked here as well as by the API's policy.</summary>
     private void EnsureCanEdit()
