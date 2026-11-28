@@ -18,6 +18,7 @@ This guide covers the **one-time set-up** of the VPS and the GitHub secrets, the
 - A Linux VPS (these steps use Ubuntu 24.04) with **Docker Engine** and the **Docker Compose plugin** installed ([official guide](https://docs.docker.com/engine/install/ubuntu/)).
 - A domain name, for example `app.example.com`, with a DNS **A record** pointing at the VPS. Caddy uses it to get a Let's Encrypt certificate.
 - Ports **80** and **443** (TCP, plus 443/UDP for HTTP/3) open to the internet, and SSH open to you and to GitHub Actions.
+- Ports 80 and 443 **free on the VPS**: Caddy, in the `proxy` container, must own them. A web server installed on the VPS itself (nginx, Apache) must be stopped first (§2.4).
 - `ssh`, `ssh-keygen` and `ssh-keyscan` on your own machine, and optionally the GitHub CLI (`gh`).
 
 ---
@@ -85,6 +86,30 @@ echo "Operator__ApiKeyHash=sha256:$(printf '%s' "$key" | sha256sum | cut -d' ' -
 ```
 
 > **Never change `MONGO_ROOT_PASSWORD` or `MONGO_APP_PASSWORD` after the first deploy.** MongoDB stores them on first start. Changing them in `.env` later would stop the API from connecting.
+
+### 2.4 Free ports 80 and 443
+
+Caddy (the `proxy` container) answers on ports 80 and 443 and gets the HTTPS certificate itself, so nothing else on the VPS may listen on them. Check:
+
+```bash
+sudo ss -ltnp '( sport = :80 or sport = :443 )'
+```
+
+If this lists a program (for example `nginx` or `apache2`), see what it serves before stopping it, because those sites stop working:
+
+```bash
+ls /etc/nginx/sites-enabled/          # nginx: the sites it serves
+```
+
+Then stop it and keep it from starting again at boot:
+
+```bash
+sudo systemctl disable --now nginx    # or apache2
+```
+
+Run the `ss` command again: it should list nothing. Containers that publish ports only on `127.0.0.1` (such as databases) are not a problem.
+
+The deploy checks this before starting the containers and stops with a clear message if a port is taken.
 
 ---
 
@@ -219,4 +244,5 @@ Edit `/opt/hst/.env`, then run `docker compose up -d`. Compose recreates only th
 | `.env is missing` | Create `/opt/hst/.env` (§2.3). |
 | `Could not pull the images` | `GHCR_OWNER` in `.env` is wrong or not in lower case. |
 | "did not become ready" and a rollback | Read the API log printed in the job, and `logs/api` on the VPS. Most often the API cannot reach MongoDB: check `MONGO_APP_PASSWORD` has not changed since the first deploy. |
+| `Port(s) 80 443 on the VPS are used by another program`, or `failed to bind host port 0.0.0.0:80/tcp: address already in use` | A web server installed on the VPS holds the ports. See §2.4. |
 | Caddy has no certificate | The domain's A record does not point at the VPS yet, or ports 80/443 are closed. See `docker compose logs proxy`. |

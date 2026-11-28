@@ -311,6 +311,20 @@ jobs:
           end_step
 
           step "Start containers"
+          # Caddy must own ports 80 and 443. Unless our proxy already holds them, they must be free;
+          # most often they are taken by a web server installed on the VPS itself (deploy/README.md, §2.4).
+          if ! docker compose ps --status running --services | grep -qx proxy; then
+            busy=""
+            for port in 80 443; do
+              if ss -Hltn "sport = :\$port" | grep -q .; then busy="\$busy \$port"; fi
+            done
+            if [ -n "\$busy" ]; then
+              echo "::endgroup::"
+              echo "::error::Port(s)\$busy on the VPS are used by another program, so Caddy cannot start. Stop it (for example: sudo systemctl disable --now nginx). See deploy/README.md, section 2.4."
+              roll_back
+              exit 1
+            fi
+          fi
           if ! docker compose up -d --no-build --remove-orphans; then
             echo "::endgroup::"
             echo "::error::docker compose up failed for $VERSION. See 'Container status' and the logs below."
