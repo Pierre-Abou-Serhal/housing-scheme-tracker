@@ -18,7 +18,7 @@ public sealed class DashboardService(SchemeStore schemes, ICurrentUser currentUs
 
     public async Task<DashboardResponse> GetAsync(CancellationToken cancellationToken = default)
     {
-        List<StatusTotalsRow> rows = await schemes.TotalsByStatusAsync(currentUser.OrganisationId, ChartStatuses, cancellationToken);
+        List<StatusTotalsRow> rows = await schemes.TotalsByStatusAsync(currentUser.OrganisationId, ChartStatuses, cancellationToken: cancellationToken);
         return Build(rows);
     }
 

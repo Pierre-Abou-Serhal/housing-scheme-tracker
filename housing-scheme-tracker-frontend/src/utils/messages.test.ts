@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError } from '../services/apiClient';
+import { ApiError, fileNameFrom } from '../services/apiClient';
 import { errorMessage, roleChangedMessage, userRestoredMessage } from './messages';
 
 describe('errorMessage', () => {
@@ -24,5 +24,13 @@ describe('user messages', () => {
   it('match the FSD wording', () => {
     expect(roleChangedMessage('Jo Bloggs', 'Editor')).toBe("Jo Bloggs's role has been changed to Editor.");
     expect(userRestoredMessage('Jo Bloggs', 'Viewer')).toBe('Jo Bloggs has been restored as Viewer.');
+  });
+});
+
+describe('fileNameFrom', () => {
+  it('reads the file name the server chose', () => {
+    expect(fileNameFrom('attachment; filename=acme-homes_pipeline_2026-11-27.csv')).toBe('acme-homes_pipeline_2026-11-27.csv');
+    expect(fileNameFrom('attachment; filename="a b.csv"; filename*=UTF-8\'\'a%20b%C3%A9.csv')).toBe('a bé.csv');
+    expect(fileNameFrom(null)).toBeNull();
   });
 });

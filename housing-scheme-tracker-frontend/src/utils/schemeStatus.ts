@@ -1,4 +1,6 @@
-export type SchemeStatus = 'APPRAISAL' | 'PLANNING' | 'ON_SITE' | 'ON_HOLD' | 'COMPLETE' | 'DROPPED';
+import type { components } from '../services/api.generated';
+/** Status codes, from the API's own types (api.generated.ts), so the two cannot drift apart. */
+export type SchemeStatus = components['schemas']['SchemeStatus'];
 
 /** All statuses in lifecycle order (FSD §3.6). */
 export const allStatuses: SchemeStatus[] = ['APPRAISAL', 'PLANNING', 'ON_SITE', 'ON_HOLD', 'COMPLETE', 'DROPPED'];

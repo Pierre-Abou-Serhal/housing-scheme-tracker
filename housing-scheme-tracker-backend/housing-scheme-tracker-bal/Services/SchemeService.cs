@@ -304,11 +304,11 @@ public sealed class SchemeService(
     }
 
     /// <summary>
-    /// One page of the pipeline, filtered by status (active statuses by default, BRD FR-4.5), with totals
-    /// for every matching scheme: overall and per status (FSD §5.4, BRD FR-4.6, FR-5.9 to FR-5.12).
+    /// One page of the pipeline: the schemes matching the view's statuses and search, in its order, with
+    /// totals for every matching scheme, overall and per status (FSD §5.4, BRD FR-4.6, FR-5.9 to FR-5.12).
     /// </summary>
     public async Task<SchemeListResponse> ListAsync(
-        IReadOnlyCollection<SchemeStatus>? statuses,
+        PipelineView view,
         Int32 page = 1,
         Int32 pageSize = DefaultPageSize,
         CancellationToken cancellationToken = default)
@@ -318,15 +318,10 @@ public sealed class SchemeService(
             throw new BadRequestException($"page must be 1 or more, and pageSize between 1 and {MaxPageSize}.");
         }
 
-        // In lifecycle order, without repeats; the active statuses when none are given.
-        IReadOnlyList<SchemeStatus> filter = statuses is { Count: > 0 }
-            ? SchemeStatusExtensions.All.Where(statuses.Contains).ToList()
-            : SchemeStatusExtensions.Active;
-
-        Guid organisationId = currentUser.OrganisationId;
-        Task<List<SchemeDocument>> itemsTask = schemes.ListAsync(organisationId, filter, (page - 1) * pageSize, pageSize, cancellationToken);
-        Task<Int64> countTask = schemes.CountAsync(organisationId, filter, cancellationToken);
-        Task<List<StatusTotalsRow>> totalsTask = schemes.TotalsByStatusAsync(organisationId, filter, cancellationToken);
+        SchemeQuery query = view.ToQuery(currentUser.OrganisationId);
+        Task<List<SchemeDocument>> itemsTask = schemes.ListAsync(query, (page - 1) * pageSize, pageSize, cancellationToken);
+        Task<Int64> countTask = schemes.CountAsync(query, cancellationToken);
+        Task<List<StatusTotalsRow>> totalsTask = schemes.TotalsByStatusAsync(query.OrganisationId, query.Statuses, query.Search, cancellationToken);
         await Task.WhenAll(itemsTask, countTask, totalsTask);
 
         Int64 totalItems = await countTask;
@@ -336,7 +331,7 @@ public sealed class SchemeService(
             pageSize,
             totalItems,
             (Int32)Math.Ceiling(totalItems / (Double)pageSize),
-            Summarise(filter, await totalsTask));
+            Summarise(view.Statuses, await totalsTask));
     }
 
     /// <summary>

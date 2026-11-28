@@ -1,7 +1,8 @@
+import type { components } from './api.generated';
 import { apiFetch } from './apiClient';
 import type { Role } from './authService';
 
-export type UserState = 'ACTIVE' | 'REMOVED';
+export type UserState = components['schemas']['UserState'];
 
 export interface User {
   id: string;

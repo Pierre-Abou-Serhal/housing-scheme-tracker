@@ -9,20 +9,21 @@ import {
   type Scheme,
   type SchemeDetailsInput,
 } from '../services/schemeService';
+import { viewToApiQuery, type PipelineView } from '../utils/pipelineView';
 import type { SchemeStatus } from '../utils/schemeStatus';
 
 export const schemeKeys = {
   all: ['schemes'] as const,
-  list: (statuses: SchemeStatus[], page: number) => ['schemes', 'list', statuses.join(','), page] as const,
+  list: (view: PipelineView) => ['schemes', 'list', viewToApiQuery(view).toString()] as const,
   detail: (id: string) => ['schemes', 'detail', id] as const,
   history: (id: string) => ['schemes', 'history', id] as const,
 };
 
 /** One page of the pipeline with its totals. The previous page stays visible while the next loads. */
-export function useSchemeList(statuses: SchemeStatus[], page: number) {
+export function useSchemeList(view: PipelineView) {
   return useQuery({
-    queryKey: schemeKeys.list(statuses, page),
-    queryFn: () => listSchemes(statuses, page),
+    queryKey: schemeKeys.list(view),
+    queryFn: () => listSchemes(view),
     placeholderData: keepPreviousData,
   });
 }

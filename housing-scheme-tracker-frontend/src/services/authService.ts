@@ -1,6 +1,8 @@
+import type { components } from './api.generated';
 import { ApiError, apiFetch, setCsrfToken } from './apiClient';
 
-export type Role = 'ADMIN' | 'EDITOR' | 'VIEWER';
+/** Role codes, from the API's own types (api.generated.ts). */
+export type Role = components['schemas']['Role'];
 
 export interface Session {
   user: {
