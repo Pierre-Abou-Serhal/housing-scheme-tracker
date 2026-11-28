@@ -3,20 +3,34 @@ import { Alert, Box, Card, CardContent, Chip, Skeleton, Stack, Typography } from
 import { getReadiness } from '../services/healthService';
 
 /**
- * Placeholder for the Dashboard (FSD §5.3). For now it shows whether the frontend can reach the
- * API, and the API can reach MongoDB, which is all the project set-up has to prove.
+ * Placeholder for the Dashboard (FSD §5.3).
+ *
+ * In local development it shows whether the frontend can reach the API, and the API can reach
+ * MongoDB. It is hidden in production builds: Caddy blocks /health/* for public visitors
+ * (TSD §2.1), so the card would always report "Not connected" there.
  */
 export default function DashboardPage() {
-  const readiness = useQuery({ queryKey: ['readiness'], queryFn: getReadiness, refetchInterval: 15_000 });
-
   return (
     <Stack spacing={3}>
       <Typography variant="h1">Dashboard</Typography>
+      {import.meta.env.DEV && <SystemStatusCard />}
+    </Stack>
+  );
+}
 
+/** Development-only connectivity check. */
+function SystemStatusCard() {
+  const readiness = useQuery({ queryKey: ['readiness'], queryFn: getReadiness, refetchInterval: 15_000 });
+
+  return (
+    <>
       <Card sx={{ maxWidth: 560 }}>
         <CardContent sx={{ p: 3 }}>
           <Typography variant="h3" component="h2" gutterBottom>
             System status
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Shown in local development only.
           </Typography>
 
           {readiness.isPending ? (
@@ -47,7 +61,7 @@ export default function DashboardPage() {
           The API could not be reached. Check that it is running.
         </Alert>
       )}
-    </Stack>
+    </>
   );
 }
 
