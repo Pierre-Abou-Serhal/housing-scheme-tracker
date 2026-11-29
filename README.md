@@ -55,7 +55,7 @@ I used **Claude Code (`claude-opus-5-5`)** for drafting specifications, implemen
 
 I used **ChatGPT (`GPT-6.2 Sol`)** to draft and refine the README and tester guide, and organise the AI evidence. It helped me make the setup instructions and test steps easier for a reviewer to follow.
 
-Claude’s branch-plan review caught missing filtered Pipeline totals and first-sign-in requirements. Its CI investigation found a Windows/Linux line-ending mismatch in the generated OpenAPI specification. It also helped add readable logs with optional, masked payloads. I refined the technical-design prompt by stating the scope and naming my existing architecture as a reference. I corrected Claude’s production status-card advice after checking the live app. [prompts and outcomes](AI-EVIDENCE.md)
+Claude’s branch-plan review caught missing filtered Pipeline totals and first-sign-in requirements. Its CI investigation found a Windows/Linux line-ending mismatch in the generated OpenAPI specification. It also helped add readable logs with optional, masked payloads. I refined the technical-design prompt by stating the scope and naming my existing architecture as a reference. I corrected Claude’s production status-card advice after checking the live app. [prompts and outcomes](AI-EVIDENCE-SCREENSHOTS.md)
 
 I configured the GitHub repository settings and deployment secrets, and set up the SSH account and deployment configuration on my test VPS myself. Claude helped draft the workflow in the repository. I ran the setup commands by hand and kept SSH access, credentials and privileged operations under my control. The VPS already ran other proof-of-concept projects, so I wanted to decide exactly what ran on that server.
 
