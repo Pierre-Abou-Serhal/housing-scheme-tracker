@@ -22,6 +22,7 @@ namespace housing_scheme_tracker_bal.Services;
 public sealed class UserService(
     Dal dal,
     UserStore users,
+    OrganisationStore organisations,
     AuditEventStore auditEvents,
     AuditService audit,
     PasswordHashing hashing,
@@ -202,6 +203,13 @@ public sealed class UserService(
     /// Applies one change and its audit event in a transaction, then checks the organisation still has an
     /// active Admin; if not, the whole change is undone (BRD FR-1.6).
     /// </summary>
+    /// <remarks>
+    /// Each transaction reads from its own snapshot, so two Admins demoting or removing each other at the same
+    /// moment would each still count the other and both commit, leaving no Admin. To prevent that, every change
+    /// first writes the organisation document. Concurrent changes then conflict, the driver retries the later
+    /// one (<c>WithTransactionAsync</c> retries transient errors), and the retry counts the committed change
+    /// and stops with <c>LAST_ADMIN</c>.
+    /// </remarks>
     private async Task ChangeAsync(
         UserDocument user, UpdateDefinition<UserDocument> update, AuditEventDocument auditEvent, CancellationToken cancellationToken)
     {
@@ -209,6 +217,12 @@ public sealed class UserService(
 
         await dal.RunInTransactionAsync(async (session, token) =>
         {
+            // First, so concurrent changes in the organisation conflict before anything is counted.
+            if (!await organisations.RecordUserChangeAsync(session, user.OrganisationId, token))
+            {
+                throw UserNotFound();
+            }
+
             if (!await users.UpdateAsync(session, user.OrganisationId, user.Id, stamped, token))
             {
                 throw UserNotFound();
